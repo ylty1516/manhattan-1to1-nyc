@@ -1,0 +1,2799 @@
+{
+  "version": 3,
+  "scale": "1:1 (1 unit = 1.000 meter)",
+  "origin": {
+    "name": "Empire State Building",
+    "lat": 40.7484405,
+    "lon": -73.9856644
+  },
+  "stats": {
+    "buildings": 44537,
+    "mapPlutoMatched": 43836,
+    "osmBinMatched": 4611,
+    "archetypeCounts": [
+      1188,
+      13429,
+      11866,
+      1682,
+      390,
+      591,
+      416,
+      179,
+      865,
+      26,
+      503,
+      2455,
+      1498,
+      560,
+      619,
+      8277
+    ],
+    "upgraded3DParts": 1919,
+    "compiledOsmParts": 11423,
+    "realNonFlatRoofs": 757,
+    "realRoofShapeCounts": {
+      "pyramidal": 182,
+      "gabled": 192,
+      "skillion": 265,
+      "hipped": 55,
+      "round": 27,
+      "dome": 24,
+      "mansard": 8,
+      "onion": 4
+    },
+    "zoningSetbackSkyscrapers": 421,
+    "zoningSetback3Tier": 118,
+    "zoningSetback2Tier": 303,
+    "parapetBuildings": 19150,
+    "heroLandmarks": 89,
+    "heroSuppressedBins": 132,
+    "streets": 10579,
+    "oneWaySegments": 8149,
+    "bikeLaneSegments": 2543,
+    "busLaneSegments": 660,
+    "expresswaySegments": 214,
+    "intersections": 2390,
+    "boxHatchIntersections": 524,
+    "roadbedPolygons": 9648,
+    "roadMarkingsVerts": 1704471,
+    "medians": 1321,
+    "plantedMedians": 605,
+    "plazas": 642,
+    "sidewalkBlocks": 4168,
+    "sidewalkStrips": 0,
+    "trafficNodes": 4682,
+    "trafficSignalNodes": 2623,
+    "trafficEdges": 8123,
+    "oneWayTrafficEdges": 5667,
+    "pedPathSegments": 3900,
+    "parks": 511,
+    "lakes": 11,
+    "trees": 15084,
+    "rooftopPropCount": 9319,
+    "streetPropCount": 28989,
+    "streetPropCounts": [
+      6103,
+      2400,
+      4741,
+      210,
+      1420,
+      628,
+      1820,
+      2600,
+      541,
+      156,
+      910,
+      1850,
+      1150,
+      2000,
+      1700,
+      760
+    ],
+    "busShelterCount": 628,
+    "citiBikeStationCount": 541,
+    "steamVentCount": 156,
+    "totalBuildingVerts": 4525284,
+    "totalChunkBytes": 135759120,
+    "coreChunkBytes": 85069824,
+    "maxHeightM": 472.4,
+    "tallestName": "Central Park Tower",
+    "elevationMinM": 1.2,
+    "elevationMaxM": 79.6
+  },
+  "terrain": {
+    "xMin": -4400,
+    "zMin": -16200,
+    "step": 40,
+    "nx": 301,
+    "nz": 596
+  },
+  "harborWater": {
+    "file": "data/harbor_water.bin",
+    "verts": 43296,
+    "tris": 14432,
+    "bytes": 1125712
+  },
+  "buildingsDestruct": {
+    "file": "data/buildings_destruct.bin",
+    "count": 44537,
+    "stride": 15,
+    "bytes": 2672236
+  },
+  "roadMarkings": {
+    "file": "data/road_markings.bin",
+    "verts": 1704471,
+    "bytes": 51134152
+  },
+  "sidewalks": {
+    "file": "data/sidewalks.bin",
+    "verts": 1665906,
+    "bytes": 43313576
+  },
+  "medians": {
+    "file": "data/medians.bin",
+    "verts": 206523,
+    "bytes": 5369620,
+    "count": 1321
+  },
+  "plazas": {
+    "file": "data/plazas.bin",
+    "verts": 67806,
+    "bytes": 1762976,
+    "count": 642
+  },
+  "chunks": [
+    {
+      "id": 0,
+      "file": "data/chunks/bldg_0.bin",
+      "verts": 194820,
+      "bytes": 5844616,
+      "bbox": [
+        -884.1,
+        -0.1,
+        -3514.7,
+        2296.8,
+        260.5,
+        -2519.9
+      ],
+      "priority": "core"
+    },
+    {
+      "id": 1,
+      "file": "data/chunks/bldg_1.bin",
+      "verts": 166644,
+      "bytes": 4999336,
+      "bbox": [
+        2234.8,
+        0.1,
+        -3516,
+        3647.2,
+        166.2,
+        -2570.7
+      ],
+      "priority": "core"
+    },
+    {
+      "id": 2,
+      "file": "data/chunks/bldg_2.bin",
+      "verts": 213873,
+      "bytes": 6416208,
+      "bbox": [
+        -1351.3,
+        -0.2,
+        -2627.7,
+        1611.6,
+        262.5,
+        -1545.4
+      ],
+      "priority": "core"
+    },
+    {
+      "id": 3,
+      "file": "data/chunks/bldg_3.bin",
+      "verts": 170469,
+      "bytes": 5114088,
+      "bbox": [
+        1565.9,
+        1.7,
+        -2622.9,
+        3325.8,
+        214.1,
+        -1534.1
+      ],
+      "priority": "core"
+    },
+    {
+      "id": 4,
+      "file": "data/chunks/bldg_4.bin",
+      "verts": 217995,
+      "bytes": 6539872,
+      "bbox": [
+        -1949.3,
+        -0.2,
+        -1610.7,
+        525.7,
+        359.2,
+        -314.2
+      ],
+      "priority": "core"
+    },
+    {
+      "id": 5,
+      "file": "data/chunks/bldg_5.bin",
+      "verts": 232824,
+      "bytes": 6984736,
+      "bbox": [
+        426.1,
+        1.2,
+        -1616.1,
+        2621,
+        302.6,
+        -335.6
+      ],
+      "priority": "core"
+    },
+    {
+      "id": 6,
+      "file": "data/chunks/bldg_6.bin",
+      "verts": 166182,
+      "bytes": 4985480,
+      "bbox": [
+        -2222.9,
+        0,
+        -423.7,
+        -304.4,
+        203,
+        739.3
+      ],
+      "priority": "core"
+    },
+    {
+      "id": 7,
+      "file": "data/chunks/bldg_7.bin",
+      "verts": 205146,
+      "bytes": 6154400,
+      "bbox": [
+        -396.6,
+        0.1,
+        -387.3,
+        1720,
+        268,
+        709.3
+      ],
+      "priority": "core"
+    },
+    {
+      "id": 8,
+      "file": "data/chunks/bldg_8.bin",
+      "verts": 124134,
+      "bytes": 3724040,
+      "bbox": [
+        -2218.5,
+        -0.1,
+        652.7,
+        -952.2,
+        109,
+        1575.3
+      ],
+      "priority": "core"
+    },
+    {
+      "id": 9,
+      "file": "data/chunks/bldg_9.bin",
+      "verts": 181308,
+      "bytes": 5439256,
+      "bbox": [
+        -996.6,
+        0.1,
+        650,
+        1138.9,
+        248.2,
+        1588.8
+      ],
+      "priority": "core"
+    },
+    {
+      "id": 10,
+      "file": "data/chunks/bldg_10.bin",
+      "verts": 133728,
+      "bytes": 4011856,
+      "bbox": [
+        -2461.2,
+        0.1,
+        1539,
+        -785,
+        107.3,
+        2479.1
+      ],
+      "priority": "core"
+    },
+    {
+      "id": 11,
+      "file": "data/chunks/bldg_11.bin",
+      "verts": 169953,
+      "bytes": 5098608,
+      "bbox": [
+        -831.5,
+        0.3,
+        1525.9,
+        1185.3,
+        159.2,
+        2401.2
+      ],
+      "priority": "core"
+    },
+    {
+      "id": 12,
+      "file": "data/chunks/bldg_12.bin",
+      "verts": 145467,
+      "bytes": 4364032,
+      "bbox": [
+        -2484.5,
+        -0.3,
+        2334.6,
+        -523.7,
+        171.2,
+        3226.4
+      ],
+      "priority": "core"
+    },
+    {
+      "id": 13,
+      "file": "data/chunks/bldg_13.bin",
+      "verts": 146616,
+      "bytes": 4398496,
+      "bbox": [
+        -590.4,
+        0.1,
+        2361.6,
+        1182.4,
+        109.2,
+        3214.2
+      ],
+      "priority": "core"
+    },
+    {
+      "id": 14,
+      "file": "data/chunks/bldg_14.bin",
+      "verts": 200427,
+      "bytes": 6012832,
+      "bbox": [
+        -2818.3,
+        -0.2,
+        3142.2,
+        -1058.6,
+        254,
+        5325
+      ],
+      "priority": "core"
+    },
+    {
+      "id": 15,
+      "file": "data/chunks/bldg_15.bin",
+      "verts": 166065,
+      "bytes": 4981968,
+      "bbox": [
+        -1094.8,
+        -0.1,
+        3160,
+        885.7,
+        258.1,
+        4353.3
+      ],
+      "priority": "core"
+    },
+    {
+      "id": 16,
+      "file": "data/chunks/bldg_16.bin",
+      "verts": 140895,
+      "bytes": 4226872,
+      "bbox": [
+        3322.3,
+        0.3,
+        -13409.9,
+        4765.5,
+        156.1,
+        -10490.8
+      ],
+      "priority": "outer"
+    },
+    {
+      "id": 17,
+      "file": "data/chunks/bldg_17.bin",
+      "verts": 100455,
+      "bytes": 3013672,
+      "bbox": [
+        4707.6,
+        -0.1,
+        -14218.4,
+        6275,
+        126.7,
+        -11129.3
+      ],
+      "priority": "outer"
+    },
+    {
+      "id": 18,
+      "file": "data/chunks/bldg_18.bin",
+      "verts": 99048,
+      "bytes": 2971456,
+      "bbox": [
+        2206,
+        0.2,
+        -10532.3,
+        3572.6,
+        125.5,
+        -8274.7
+      ],
+      "priority": "outer"
+    },
+    {
+      "id": 19,
+      "file": "data/chunks/bldg_19.bin",
+      "verts": 110442,
+      "bytes": 3313280,
+      "bbox": [
+        3487.2,
+        0.2,
+        -10528.3,
+        4550,
+        145.6,
+        -8290.6
+      ],
+      "priority": "outer"
+    },
+    {
+      "id": 20,
+      "file": "data/chunks/bldg_20.bin",
+      "verts": 95526,
+      "bytes": 2865800,
+      "bbox": [
+        1971.8,
+        -0.1,
+        -8385.2,
+        3443.1,
+        140.4,
+        -7236.5
+      ],
+      "priority": "outer"
+    },
+    {
+      "id": 21,
+      "file": "data/chunks/bldg_21.bin",
+      "verts": 86904,
+      "bytes": 2607136,
+      "bbox": [
+        3411.1,
+        0.3,
+        -8383.8,
+        4332.7,
+        85.8,
+        -7241.9
+      ],
+      "priority": "outer"
+    },
+    {
+      "id": 22,
+      "file": "data/chunks/bldg_22.bin",
+      "verts": 96366,
+      "bytes": 2891000,
+      "bbox": [
+        1560.4,
+        5.3,
+        -7289.1,
+        3369.5,
+        153.4,
+        -6415.3
+      ],
+      "priority": "outer"
+    },
+    {
+      "id": 23,
+      "file": "data/chunks/bldg_23.bin",
+      "verts": 68424,
+      "bytes": 2052736,
+      "bbox": [
+        3321.9,
+        0.7,
+        -7298.2,
+        4289.4,
+        86.1,
+        -6432.2
+      ],
+      "priority": "outer"
+    },
+    {
+      "id": 24,
+      "file": "data/chunks/bldg_24.bin",
+      "verts": 132558,
+      "bytes": 3976760,
+      "bbox": [
+        1031.7,
+        4.9,
+        -6477.5,
+        2962.3,
+        122.5,
+        -5740.2
+      ],
+      "priority": "outer"
+    },
+    {
+      "id": 25,
+      "file": "data/chunks/bldg_25.bin",
+      "verts": 73764,
+      "bytes": 2212936,
+      "bbox": [
+        2940.4,
+        0.5,
+        -6464.2,
+        4756.6,
+        109.4,
+        -5735.7
+      ],
+      "priority": "outer"
+    },
+    {
+      "id": 26,
+      "file": "data/chunks/bldg_26.bin",
+      "verts": 136218,
+      "bytes": 4086560,
+      "bbox": [
+        755.5,
+        1.5,
+        -5779.9,
+        3581,
+        158.7,
+        -4955
+      ],
+      "priority": "outer"
+    },
+    {
+      "id": 27,
+      "file": "data/chunks/bldg_27.bin",
+      "verts": 75030,
+      "bytes": 2250920,
+      "bbox": [
+        3541.5,
+        0.5,
+        -5783,
+        4728.7,
+        69,
+        -4963.5
+      ],
+      "priority": "outer"
+    },
+    {
+      "id": 28,
+      "file": "data/chunks/bldg_28.bin",
+      "verts": 114408,
+      "bytes": 3432256,
+      "bbox": [
+        292.7,
+        9.8,
+        -5016,
+        1521.9,
+        121.5,
+        -4199.1
+      ],
+      "priority": "outer"
+    },
+    {
+      "id": 29,
+      "file": "data/chunks/bldg_29.bin",
+      "verts": 115554,
+      "bytes": 3466640,
+      "bbox": [
+        1464.3,
+        0.3,
+        -5015.5,
+        4237.7,
+        183.6,
+        -4177.9
+      ],
+      "priority": "outer"
+    },
+    {
+      "id": 30,
+      "file": "data/chunks/bldg_30.bin",
+      "verts": 120894,
+      "bytes": 3626840,
+      "bbox": [
+        -205.4,
+        0.7,
+        -4235.2,
+        1279.5,
+        146.2,
+        -3477.3
+      ],
+      "priority": "outer"
+    },
+    {
+      "id": 31,
+      "file": "data/chunks/bldg_31.bin",
+      "verts": 123147,
+      "bytes": 3694432,
+      "bbox": [
+        1244.1,
+        0.3,
+        -4255.6,
+        3874.1,
+        174.4,
+        -3469.7
+      ],
+      "priority": "outer"
+    }
+  ],
+  "roadLabels": [
+    {
+      "name": "BROAD STREET",
+      "x": -2192,
+      "z": 4995
+    },
+    {
+      "name": "STATE STREET",
+      "x": -2417,
+      "z": 4879
+    },
+    {
+      "name": "WATER STREET",
+      "x": -2219,
+      "z": 5063
+    },
+    {
+      "name": "CHURCH STREET",
+      "x": -2096,
+      "z": 4097
+    },
+    {
+      "name": "BROADWAY",
+      "x": -2142,
+      "z": 4424
+    },
+    {
+      "name": "WEST BROADWAY",
+      "x": -2141,
+      "z": 3898
+    },
+    {
+      "name": "CHURCH STREET",
+      "x": -1920,
+      "z": 3783
+    },
+    {
+      "name": "HUDSON STREET",
+      "x": -1950,
+      "z": 3265
+    },
+    {
+      "name": "CANAL STREET",
+      "x": -1998,
+      "z": 2635
+    },
+    {
+      "name": "VARICK STREET",
+      "x": -1787,
+      "z": 3182
+    },
+    {
+      "name": "HUDSON STREET",
+      "x": -1830,
+      "z": 2343
+    },
+    {
+      "name": "HUDSON STREET",
+      "x": -1733,
+      "z": 1554
+    },
+    {
+      "name": "11 AVENUE",
+      "x": -1686,
+      "z": -262
+    },
+    {
+      "name": "VARICK STREET",
+      "x": -1709,
+      "z": 2599
+    },
+    {
+      "name": "HUDSON STREET",
+      "x": -1675,
+      "z": 1075
+    },
+    {
+      "name": "BROADWAY",
+      "x": -1669,
+      "z": 3686
+    },
+    {
+      "name": "7 AVENUE SOUTH",
+      "x": -1588,
+      "z": 1967
+    },
+    {
+      "name": "8 AVENUE",
+      "x": -1564,
+      "z": 1143
+    },
+    {
+      "name": "10 AVENUE",
+      "x": -1204,
+      "z": -565
+    },
+    {
+      "name": "7 AVENUE",
+      "x": -1266,
+      "z": 1244
+    },
+    {
+      "name": "PEARL STREET",
+      "x": -1316,
+      "z": 4262
+    },
+    {
+      "name": "AVENUE OF THE AMERICAS",
+      "x": -1217,
+      "z": 1722
+    },
+    {
+      "name": "WEST 42 STREET",
+      "x": -1308,
+      "z": -1510
+    },
+    {
+      "name": "BOWERY",
+      "x": -773,
+      "z": 3329
+    },
+    {
+      "name": "11 AVENUE",
+      "x": -911,
+      "z": -1660
+    },
+    {
+      "name": "DYER AVENUE",
+      "x": -887,
+      "z": -820
+    },
+    {
+      "name": "WATER STREET",
+      "x": -713,
+      "z": 4258
+    },
+    {
+      "name": "5 AVENUE",
+      "x": -866,
+      "z": 1731
+    },
+    {
+      "name": "AVENUE OF THE AMERICAS",
+      "x": -790,
+      "z": 952
+    },
+    {
+      "name": "AVENUE C",
+      "x": 724,
+      "z": 2439
+    },
+    {
+      "name": "COLUMBUS AVENUE",
+      "x": 939,
+      "z": -3866
+    },
+    {
+      "name": "AVENUE D",
+      "x": 708,
+      "z": 2939
+    },
+    {
+      "name": "1 AVENUE",
+      "x": 757,
+      "z": 1002
+    },
+    {
+      "name": "WEST END AVENUE",
+      "x": 1010,
+      "z": -5125
+    },
+    {
+      "name": "PITT STREET",
+      "x": 313,
+      "z": 3225
+    },
+    {
+      "name": "RIVERSIDE DRIVE",
+      "x": 529,
+      "z": -4754
+    },
+    {
+      "name": "2 AVENUE",
+      "x": 481,
+      "z": 1029
+    },
+    {
+      "name": "5 AVENUE",
+      "x": 484,
+      "z": -705
+    },
+    {
+      "name": "LEXINGTON AVENUE",
+      "x": 733,
+      "z": -192
+    },
+    {
+      "name": "MADISON AVENUE",
+      "x": 1043,
+      "z": -1394
+    },
+    {
+      "name": "BROADWAY",
+      "x": 294,
+      "z": -3288
+    },
+    {
+      "name": "3 AVENUE",
+      "x": 558,
+      "z": 443
+    },
+    {
+      "name": "AMSTERDAM AVENUE",
+      "x": 818,
+      "z": -4213
+    },
+    {
+      "name": "AVENUE OF THE AMERICAS",
+      "x": 172,
+      "z": -787
+    },
+    {
+      "name": "COLUMBUS AVENUE",
+      "x": 345,
+      "z": -2795
+    },
+    {
+      "name": "EAST 36 STREET",
+      "x": 906,
+      "z": 261
+    },
+    {
+      "name": "GRAND STREET",
+      "x": 644,
+      "z": 3892
+    },
+    {
+      "name": "EAST 10 STREET",
+      "x": 887,
+      "z": 2616
+    },
+    {
+      "name": "RIVERSIDE DRIVE",
+      "x": 200,
+      "z": -3989
+    },
+    {
+      "name": "2 AVENUE",
+      "x": 826,
+      "z": 406
+    },
+    {
+      "name": "WEST 79 STREET",
+      "x": 479,
+      "z": -3932
+    },
+    {
+      "name": "EAST 34 STREET",
+      "x": 1027,
+      "z": 516
+    },
+    {
+      "name": "7 AVENUE",
+      "x": 203,
+      "z": -1406
+    },
+    {
+      "name": "AMSTERDAM AVENUE",
+      "x": 460,
+      "z": -3568
+    },
+    {
+      "name": "MADISON AVENUE",
+      "x": 460,
+      "z": -343
+    },
+    {
+      "name": "5 AVENUE",
+      "x": 908,
+      "z": -1470
+    },
+    {
+      "name": "9 AVENUE",
+      "x": -200,
+      "z": -1811
+    },
+    {
+      "name": "1 AVENUE",
+      "x": 68,
+      "z": 2249
+    },
+    {
+      "name": "10 AVENUE",
+      "x": -594,
+      "z": -1666
+    },
+    {
+      "name": "BROADWAY",
+      "x": 47,
+      "z": -1218
+    },
+    {
+      "name": "3 AVENUE",
+      "x": -128,
+      "z": 1681
+    },
+    {
+      "name": "AMSTERDAM AVENUE",
+      "x": 106,
+      "z": -2929
+    },
+    {
+      "name": "DELANCEY STREET",
+      "x": 121,
+      "z": 3495
+    },
+    {
+      "name": "BROADWAY",
+      "x": -167,
+      "z": -332
+    },
+    {
+      "name": "CANAL STREET",
+      "x": -430,
+      "z": 3762
+    },
+    {
+      "name": "7 AVENUE",
+      "x": -151,
+      "z": -771
+    },
+    {
+      "name": "WEST END AVENUE",
+      "x": -19,
+      "z": -3270
+    },
+    {
+      "name": "8 AVENUE",
+      "x": 117,
+      "z": -1817
+    },
+    {
+      "name": "AVENUE A",
+      "x": 106,
+      "z": 2617
+    },
+    {
+      "name": "4 AVENUE",
+      "x": -353,
+      "z": 1605
+    },
+    {
+      "name": "MADISON AVENUE",
+      "x": -79,
+      "z": 629
+    },
+    {
+      "name": "MADISON STREET",
+      "x": -558,
+      "z": 3994
+    },
+    {
+      "name": "PIKE STREET",
+      "x": -574,
+      "z": 3850
+    },
+    {
+      "name": "WEST 23 STREET",
+      "x": -603,
+      "z": 613
+    },
+    {
+      "name": "2 AVENUE",
+      "x": -355,
+      "z": 2537
+    },
+    {
+      "name": "7 AVENUE",
+      "x": -536,
+      "z": -74
+    },
+    {
+      "name": "BROADWAY",
+      "x": -295,
+      "z": 600
+    },
+    {
+      "name": "PIKE STREET",
+      "x": -550,
+      "z": 4071
+    },
+    {
+      "name": "WEST END AVENUE",
+      "x": -250,
+      "z": -2852
+    },
+    {
+      "name": "5 AVENUE",
+      "x": -518,
+      "z": 1103
+    },
+    {
+      "name": "CHRYSTIE STREET",
+      "x": -690,
+      "z": 3363
+    },
+    {
+      "name": "5 AVENUE",
+      "x": -24,
+      "z": 211
+    },
+    {
+      "name": "9 AVENUE",
+      "x": -706,
+      "z": -899
+    },
+    {
+      "name": "EAST 14 STREET",
+      "x": -430,
+      "z": 1509
+    },
+    {
+      "name": "1 AVENUE",
+      "x": 3105,
+      "z": -3235
+    },
+    {
+      "name": "2 AVENUE",
+      "x": 2584,
+      "z": -2766
+    },
+    {
+      "name": "AMSTERDAM AVENUE",
+      "x": 2625,
+      "z": -7475
+    },
+    {
+      "name": "EAST 104 STREET",
+      "x": 3497,
+      "z": -4579
+    },
+    {
+      "name": "FREDERICK DOUGLASS BOULEVARD",
+      "x": 2598,
+      "z": -6293
+    },
+    {
+      "name": "2 AVENUE",
+      "x": 2821,
+      "z": -3194
+    },
+    {
+      "name": "WEST 125 STREET",
+      "x": 3150,
+      "z": -6724
+    },
+    {
+      "name": "3 AVENUE",
+      "x": 2632,
+      "z": -3299
+    },
+    {
+      "name": "YORK AVENUE",
+      "x": 3173,
+      "z": -2908
+    },
+    {
+      "name": "RIVERSIDE DRIVE",
+      "x": 2698,
+      "z": -8538
+    },
+    {
+      "name": "MORNINGSIDE AVENUE",
+      "x": 2671,
+      "z": -6990
+    },
+    {
+      "name": "ST NICHOLAS AVENUE",
+      "x": 3492,
+      "z": -8471
+    },
+    {
+      "name": "YORK AVENUE",
+      "x": 2695,
+      "z": -2046
+    },
+    {
+      "name": "MADISON AVENUE",
+      "x": 2933,
+      "z": -4803
+    },
+    {
+      "name": "WEST 125 STREET",
+      "x": 2790,
+      "z": -6923
+    },
+    {
+      "name": "3 AVENUE",
+      "x": 2437,
+      "z": -2947
+    },
+    {
+      "name": "LEXINGTON AVENUE",
+      "x": 2973,
+      "z": -4232
+    },
+    {
+      "name": "1 AVENUE",
+      "x": 3021,
+      "z": -3084
+    },
+    {
+      "name": "FREDERICK DOUGLASS BOULEVARD",
+      "x": 3300,
+      "z": -7560
+    },
+    {
+      "name": "1 AVENUE",
+      "x": 2463,
+      "z": -2076
+    },
+    {
+      "name": "LEXINGTON AVENUE",
+      "x": 2419,
+      "z": -3233
+    },
+    {
+      "name": "ST NICHOLAS AVENUE",
+      "x": 2756,
+      "z": -6753
+    },
+    {
+      "name": "5 AVENUE",
+      "x": 2443,
+      "z": -4239
+    },
+    {
+      "name": "EAST END AVENUE",
+      "x": 3332,
+      "z": -2727
+    },
+    {
+      "name": "EAST 79 STREET",
+      "x": 2395,
+      "z": -2871
+    },
+    {
+      "name": "2 AVENUE",
+      "x": 2263,
+      "z": -2187
+    },
+    {
+      "name": "2 AVENUE",
+      "x": 1563,
+      "z": -926
+    },
+    {
+      "name": "EAST 86 STREET",
+      "x": 2403,
+      "z": -3526
+    },
+    {
+      "name": "AMSTERDAM AVENUE",
+      "x": 1333,
+      "z": -5142
+    },
+    {
+      "name": "LEXINGTON AVENUE",
+      "x": 2341,
+      "z": -3092
+    },
+    {
+      "name": "WEST 106 STREET",
+      "x": 1924,
+      "z": -5642
+    },
+    {
+      "name": "1 AVENUE",
+      "x": 1067,
+      "z": 442
+    },
+    {
+      "name": "EAST 47 STREET",
+      "x": 1523,
+      "z": -389
+    },
+    {
+      "name": "SUTTON PLACE",
+      "x": 2191,
+      "z": -1136
+    },
+    {
+      "name": "5 AVENUE",
+      "x": 1454,
+      "z": -2453
+    },
+    {
+      "name": "COLUMBUS AVENUE",
+      "x": 1451,
+      "z": -4790
+    },
+    {
+      "name": "RIVERSIDE DRIVE",
+      "x": 1897,
+      "z": -7104
+    },
+    {
+      "name": "LEXINGTON AVENUE",
+      "x": 1476,
+      "z": -1532
+    },
+    {
+      "name": "MADISON AVENUE",
+      "x": 2224,
+      "z": -3525
+    },
+    {
+      "name": "3 AVENUE",
+      "x": 1220,
+      "z": -751
+    },
+    {
+      "name": "AMSTERDAM AVENUE",
+      "x": 4725,
+      "z": -11271
+    },
+    {
+      "name": "ST NICHOLAS AVENUE",
+      "x": 4723,
+      "z": -11826
+    },
+    {
+      "name": "9 AVENUE",
+      "x": 5588,
+      "z": -12450
+    },
+    {
+      "name": "10 AVENUE",
+      "x": 5625,
+      "z": -12887
+    },
+    {
+      "name": "1 AVENUE",
+      "x": 4647,
+      "z": -6054
+    },
+    {
+      "name": "COLUMBUS CIRCLE",
+      "x": 357,
+      "z": -2177
+    },
+    {
+      "name": "SHERMAN AVENUE",
+      "x": 4881,
+      "z": -12716
+    },
+    {
+      "name": "10 AVENUE",
+      "x": 5900,
+      "z": -13379
+    },
+    {
+      "name": "BROADWAY",
+      "x": 5944,
+      "z": -13549
+    },
+    {
+      "name": "NAGLE AVENUE",
+      "x": 4988,
+      "z": -12497
+    },
+    {
+      "name": "9 AVENUE",
+      "x": 6138,
+      "z": -13441
+    },
+    {
+      "name": "DYCKMAN STREET",
+      "x": 4978,
+      "z": -12894
+    },
+    {
+      "name": "AMSTERDAM AVENUE",
+      "x": 4642,
+      "z": -11112
+    },
+    {
+      "name": "DYCKMAN STREET",
+      "x": 4593,
+      "z": -13365
+    },
+    {
+      "name": "RIVERSIDE DRIVE",
+      "x": 4652,
+      "z": -13107
+    },
+    {
+      "name": "ST NICHOLAS AVENUE",
+      "x": 3856,
+      "z": -9734
+    },
+    {
+      "name": "FREDERICK DOUGLASS BOULEVARD",
+      "x": 3623,
+      "z": -8141
+    },
+    {
+      "name": "2 AVENUE",
+      "x": 3607,
+      "z": -4611
+    },
+    {
+      "name": "AMSTERDAM AVENUE",
+      "x": 3904,
+      "z": -9782
+    },
+    {
+      "name": "5 AVENUE",
+      "x": 3857,
+      "z": -6792
+    },
+    {
+      "name": "1 AVENUE",
+      "x": 3691,
+      "z": -4291
+    },
+    {
+      "name": "BROADWAY",
+      "x": 3920,
+      "z": -10528
+    },
+    {
+      "name": "MOUNT MORRIS PARK WEST",
+      "x": 3447,
+      "z": -6370
+    },
+    {
+      "name": "EAST 125 STREET",
+      "x": 4071,
+      "z": -6214
+    },
+    {
+      "name": "LEXINGTON AVENUE",
+      "x": 3952,
+      "z": -5999
+    },
+    {
+      "name": "3 AVENUE",
+      "x": 3540,
+      "z": -4936
+    },
+    {
+      "name": "ST NICHOLAS AVENUE",
+      "x": 3569,
+      "z": -8610
+    },
+    {
+      "name": "ST NICHOLAS AVENUE",
+      "x": 4021,
+      "z": -10558
+    },
+    {
+      "name": "1 AVENUE",
+      "x": 4283,
+      "z": -5359
+    },
+    {
+      "name": "BROADWAY",
+      "x": 4320,
+      "z": -11583
+    },
+    {
+      "name": "WEST 165 STREET",
+      "x": 3456,
+      "z": -10286
+    },
+    {
+      "name": "LEXINGTON AVENUE",
+      "x": 3797,
+      "z": -5720
+    },
+    {
+      "name": "EAST 115 STREET",
+      "x": 4116,
+      "z": -5253
+    },
+    {
+      "name": "AMSTERDAM AVENUE",
+      "x": 3582,
+      "z": -9200
+    },
+    {
+      "name": "WEST 175 STREET",
+      "x": 3981,
+      "z": -10857
+    },
+    {
+      "name": "EAST 128 STREET",
+      "x": 4512,
+      "z": -6250
+    },
+    {
+      "name": "3 AVENUE",
+      "x": 3617,
+      "z": -5076
+    },
+    {
+      "name": "NORTH END AVENUE",
+      "x": -2559,
+      "z": 3702
+    },
+    {
+      "name": "WEST 24 STREET",
+      "x": -1066,
+      "z": 267
+    },
+    {
+      "name": "BROADWAY",
+      "x": 1909,
+      "z": -6767
+    },
+    {
+      "name": "WEST STREET",
+      "x": -2083,
+      "z": 1622
+    },
+    {
+      "name": "9 AVENUE",
+      "x": -984,
+      "z": -396
+    },
+    {
+      "name": "WEST 145 STREET",
+      "x": 2962,
+      "z": -8667
+    },
+    {
+      "name": "EAST 23 STREET",
+      "x": -64,
+      "z": 913
+    },
+    {
+      "name": "WEST STREET",
+      "x": -2136,
+      "z": 2527
+    },
+    {
+      "name": "12 AVENUE",
+      "x": -1442,
+      "z": -1307
+    },
+    {
+      "name": "11 AVENUE",
+      "x": -1189,
+      "z": -1157
+    },
+    {
+      "name": "BROADWAY",
+      "x": 312,
+      "z": -2266
+    },
+    {
+      "name": "ALLEN STREET",
+      "x": -584,
+      "z": 3751
+    },
+    {
+      "name": "BROADWAY",
+      "x": 1481,
+      "z": -5698
+    },
+    {
+      "name": "PARK AVENUE",
+      "x": 3145,
+      "z": -4840
+    },
+    {
+      "name": "BROADWAY",
+      "x": 1710,
+      "z": -6406
+    },
+    {
+      "name": "PARK AVENUE",
+      "x": 1094,
+      "z": -1185
+    },
+    {
+      "name": "PARK AVENUE",
+      "x": 4063,
+      "z": -6496
+    },
+    {
+      "name": "BROADWAY",
+      "x": 2510,
+      "z": -7809
+    },
+    {
+      "name": "ADAM CLAYTON POWELL JR BOULEVARD",
+      "x": 3117,
+      "z": -6644
+    }
+  ],
+  "heroLandmarks": [
+    {
+      "id": "esb",
+      "name": "Empire State Building",
+      "nameZh": "帝国大厦",
+      "lat": 40.74844,
+      "lon": -73.98566,
+      "x": 0.37,
+      "z": 0.06,
+      "y": 15.02,
+      "bin": 1015862
+    },
+    {
+      "id": "owtc",
+      "name": "One World Trade Center",
+      "nameZh": "世贸中心一号大楼",
+      "lat": 40.71274,
+      "lon": -74.01338,
+      "x": -2341.95,
+      "z": 3964.12,
+      "y": 2.53,
+      "bin": 1088469
+    },
+    {
+      "id": "chrysler",
+      "name": "Chrysler Building",
+      "nameZh": "克莱斯勒大厦",
+      "lat": 40.75162,
+      "lon": -73.9755,
+      "x": 858.39,
+      "z": -353.13,
+      "y": 13.19,
+      "bin": 1036156
+    },
+    {
+      "id": "flatiron",
+      "name": "Flatiron Building",
+      "nameZh": "熨斗大厦",
+      "lat": 40.74106,
+      "lon": -73.98969,
+      "x": -340.02,
+      "z": 819.59,
+      "y": 12.4,
+      "bin": 1016278
+    },
+    {
+      "id": "liberty",
+      "name": "Statue of Liberty",
+      "nameZh": "自由女神像",
+      "lat": 40.68925,
+      "lon": -74.0445,
+      "x": -4973.32,
+      "z": 6571.35,
+      "y": 2,
+      "bin": 1000002
+    },
+    {
+      "id": "oculus",
+      "name": "World Trade Center Oculus",
+      "nameZh": "世贸中心交通枢纽 (Oculus)",
+      "lat": 40.71158,
+      "lon": -74.01142,
+      "x": -2176.37,
+      "z": 4092.99,
+      "y": 6.12,
+      "bin": 1089309
+    },
+    {
+      "id": "vessel",
+      "name": "Vessel (Hudson Yards)",
+      "nameZh": "哈德逊广场大松果 (Vessel)",
+      "lat": 40.75382,
+      "lon": -74.00215,
+      "x": -1392.17,
+      "z": -597.52,
+      "y": 5.62,
+      "bin": 1090391
+    },
+    {
+      "id": "woolworth",
+      "name": "Woolworth Building",
+      "nameZh": "伍尔沃斯大厦",
+      "lat": 40.71244,
+      "lon": -74.00831,
+      "x": -1913.55,
+      "z": 3997.56,
+      "y": 9.99,
+      "bin": 1087167
+    },
+    {
+      "id": "park432",
+      "name": "432 Park Avenue",
+      "nameZh": "公园大道432号",
+      "lat": 40.7616,
+      "lon": -73.97183,
+      "x": 1168.14,
+      "z": -1461.44,
+      "y": 14.89,
+      "bin": 1088817
+    },
+    {
+      "id": "citigroup",
+      "name": "601 Lexington (Citigroup)",
+      "nameZh": "花旗集团中心",
+      "lat": 40.75852,
+      "lon": -73.97028,
+      "x": 1299.08,
+      "z": -1119.43,
+      "y": 12.42,
+      "bin": 1036474
+    },
+    {
+      "id": "times_sq",
+      "name": "One Times Square (Times Square)",
+      "nameZh": "时代广场",
+      "lat": 40.75622,
+      "lon": -73.98656,
+      "x": -75.63,
+      "z": -863.91,
+      "y": 16.4,
+      "bin": 1022581
+    },
+    {
+      "id": "grand_central",
+      "name": "Grand Central Terminal",
+      "nameZh": "纽约中央车站",
+      "lat": 40.75273,
+      "lon": -73.97722,
+      "x": 713.12,
+      "z": -476.38,
+      "y": 17.25,
+      "bin": 1035381
+    },
+    {
+      "id": "rock30",
+      "name": "30 Rockefeller Plaza (Comcast Building)",
+      "nameZh": "洛克菲勒中心30号",
+      "lat": 40.75915,
+      "lon": -73.97967,
+      "x": 506.17,
+      "z": -1189.3,
+      "y": 19.24,
+      "bin": 1076262
+    },
+    {
+      "id": "st_patricks",
+      "name": "St. Patrick's Cathedral",
+      "nameZh": "圣帕特里克大教堂",
+      "lat": 40.758503,
+      "lon": -73.97613,
+      "x": 805.1,
+      "z": -1117.48,
+      "y": 21.84,
+      "bin": 1081150
+    },
+    {
+      "id": "nypl",
+      "name": "New York Public Library (Schwarzman Bldg)",
+      "nameZh": "纽约公共图书馆",
+      "lat": 40.753193,
+      "lon": -73.982221,
+      "x": 290.79,
+      "z": -527.77,
+      "y": 22.73,
+      "bin": 1034194
+    },
+    {
+      "id": "one_vanderbilt",
+      "name": "One Vanderbilt",
+      "nameZh": "范德比尔特一号",
+      "lat": 40.752973,
+      "lon": -73.97855,
+      "x": 600.8,
+      "z": -503.35,
+      "y": 18.64,
+      "bin": 1090825
+    },
+    {
+      "id": "bethesda",
+      "name": "Bethesda Terrace, Fountain & Bow Bridge",
+      "nameZh": "中央公园贝塞斯达喷泉与弓桥",
+      "lat": 40.773856,
+      "lon": -73.97101,
+      "x": 1237.16,
+      "z": -2822.48,
+      "y": 19.47,
+      "bin": 1090516
+    },
+    {
+      "id": "central_park_tower",
+      "name": "Central Park Tower",
+      "nameZh": "中央公园塔",
+      "lat": 40.766442,
+      "lon": -73.981062,
+      "x": 388.59,
+      "z": -1999.06,
+      "y": 24.11,
+      "bin": 1090180
+    },
+    {
+      "id": "steinway_111w57",
+      "name": "111 West 57th Street (Steinway Tower)",
+      "nameZh": "西57街111号 (斯坦威大厦)",
+      "lat": 40.764957,
+      "lon": -73.97756,
+      "x": 684.28,
+      "z": -1834.18,
+      "y": 19.06,
+      "bin": 1023728
+    },
+    {
+      "id": "hudson_yards_30",
+      "name": "30 Hudson Yards & The Edge",
+      "nameZh": "哈德逊广场30号 · The Edge",
+      "lat": 40.753949,
+      "lon": -74.000555,
+      "x": -1257.47,
+      "z": -611.82,
+      "y": 8.29,
+      "bin": 1088961
+    },
+    {
+      "id": "bofa_tower",
+      "name": "Bank of America Tower (One Bryant Park)",
+      "nameZh": "美国银行大厦",
+      "lat": 40.755566,
+      "lon": -73.984711,
+      "x": 80.51,
+      "z": -791.28,
+      "y": 18.29,
+      "bin": 1087268
+    },
+    {
+      "id": "hearst_tower",
+      "name": "Hearst Tower",
+      "nameZh": "赫斯特大厦",
+      "lat": 40.766569,
+      "lon": -73.983623,
+      "x": 172.36,
+      "z": -2013.16,
+      "y": 22.67,
+      "bin": 1025451
+    },
+    {
+      "id": "metlife",
+      "name": "MetLife Building (200 Park Ave)",
+      "nameZh": "大都会人寿大厦",
+      "lat": 40.753514,
+      "lon": -73.976658,
+      "x": 760.57,
+      "z": -563.45,
+      "y": 17.26,
+      "bin": 1085630
+    },
+    {
+      "id": "msg",
+      "name": "Madison Square Garden",
+      "nameZh": "麦迪逊广场花园",
+      "lat": 40.750456,
+      "lon": -73.993314,
+      "x": -646.02,
+      "z": -223.85,
+      "y": 10.56,
+      "bin": 1082908
+    },
+    {
+      "id": "wash_sq_arch",
+      "name": "Washington Square Arch",
+      "nameZh": "华盛顿广场凯旋门",
+      "lat": 40.731238,
+      "lon": -73.997098,
+      "x": -965.86,
+      "z": 1910.26,
+      "y": 8.28,
+      "bin": 1088400
+    },
+    {
+      "id": "un_hq",
+      "name": "United Nations Headquarters",
+      "nameZh": "联合国总部大楼",
+      "lat": 40.748928,
+      "lon": -73.968101,
+      "x": 1483.29,
+      "z": -54.28,
+      "y": 9.68,
+      "bin": 1083875
+    },
+    {
+      "id": "met_museum",
+      "name": "The Metropolitan Museum of Art",
+      "nameZh": "大都会艺术博物馆",
+      "lat": 40.779489,
+      "lon": -73.96355,
+      "x": 1866.79,
+      "z": -3448.15,
+      "y": 18.63,
+      "bin": 1083810
+    },
+    {
+      "id": "wall_40",
+      "name": "40 Wall Street",
+      "nameZh": "华尔街40号",
+      "lat": 40.707031,
+      "lon": -74.009797,
+      "x": -2039.36,
+      "z": 4598.19,
+      "y": 8.49,
+      "bin": 1001018
+    },
+    {
+      "id": "nyse",
+      "name": "New York Stock Exchange",
+      "nameZh": "纽约证券交易所",
+      "lat": 40.706925,
+      "lon": -74.011271,
+      "x": -2163.93,
+      "z": 4609.92,
+      "y": 7.36,
+      "bin": 1078981
+    },
+    {
+      "id": "wtc3",
+      "name": "3 World Trade Center",
+      "nameZh": "世贸中心三号大楼",
+      "lat": 40.710978,
+      "lon": -74.01166,
+      "x": -2196.67,
+      "z": 4159.84,
+      "y": 6.18,
+      "bin": 1088797
+    },
+    {
+      "id": "wtc4",
+      "name": "4 World Trade Center",
+      "nameZh": "世贸中心四号大楼",
+      "lat": 40.710316,
+      "lon": -74.011994,
+      "x": -2224.92,
+      "z": 4233.34,
+      "y": 5.72,
+      "bin": 1088795
+    },
+    {
+      "id": "wtc7",
+      "name": "7 World Trade Center",
+      "nameZh": "世贸中心七号大楼",
+      "lat": 40.713414,
+      "lon": -74.012075,
+      "x": -2231.66,
+      "z": 3889.31,
+      "y": 2.76,
+      "bin": 1086510
+    },
+    {
+      "id": "brookfield_200vesey",
+      "name": "200 Vesey Street (3 World Financial Center)",
+      "nameZh": "布鲁克菲尔德广场 · 200 Vesey街",
+      "lat": 40.713577,
+      "lon": -74.014855,
+      "x": -2466.56,
+      "z": 3871.14,
+      "y": 3.12,
+      "bin": 1000059
+    },
+    {
+      "id": "brookfield_225liberty",
+      "name": "225 Liberty Street (2 WFC) & Winter Garden Atrium",
+      "nameZh": "布鲁克菲尔德广场 · 225 Liberty街与冬季花园",
+      "lat": 40.712333,
+      "lon": -74.015338,
+      "x": -2507.42,
+      "z": 4009.27,
+      "y": 2.77,
+      "bin": 1000058
+    },
+    {
+      "id": "brookfield_250vesey_200lib",
+      "name": "250 Vesey Street (4 WFC) & 200 Liberty Street (1 WFC)",
+      "nameZh": "布鲁克菲尔德广场 · 250 Vesey街与200 Liberty街",
+      "lat": 40.714001,
+      "lon": -74.015845,
+      "x": -2550.19,
+      "z": 3824.02,
+      "y": 3.2,
+      "bin": 1000060
+    },
+    {
+      "id": "pine70",
+      "name": "70 Pine Street",
+      "nameZh": "松树街70号",
+      "lat": 40.706481,
+      "lon": -74.007723,
+      "x": -1864.11,
+      "z": 4659.31,
+      "y": 4.58,
+      "bin": 1001007
+    },
+    {
+      "id": "exchange20",
+      "name": "20 Exchange Place",
+      "nameZh": "交易广场20号",
+      "lat": 40.705473,
+      "lon": -74.009568,
+      "x": -2020.06,
+      "z": 4771.21,
+      "y": 4.78,
+      "bin": 1000830
+    },
+    {
+      "id": "trinity_church",
+      "name": "Trinity Church",
+      "nameZh": "三一教堂",
+      "lat": 40.708034,
+      "lon": -74.01222,
+      "x": -2244.09,
+      "z": 4486.75,
+      "y": 8.16,
+      "bin": 1001028
+    },
+    {
+      "id": "broadway140",
+      "name": "140 Broadway & Noguchi Red Cube",
+      "nameZh": "百老汇140号与野口勇红立方",
+      "lat": 40.708621,
+      "lon": -74.010021,
+      "x": -2058.24,
+      "z": 4421.62,
+      "y": 9.96,
+      "bin": 1001027
+    },
+    {
+      "id": "liberty28",
+      "name": "28 Liberty Street (One Chase Manhattan Plaza)",
+      "nameZh": "自由街28号",
+      "lat": 40.707858,
+      "lon": -74.008983,
+      "x": -1970.55,
+      "z": 4506.37,
+      "y": 8.31,
+      "bin": 1001021
+    },
+    {
+      "id": "custom_house",
+      "name": "Alexander Hamilton U.S. Custom House",
+      "nameZh": "亚历山大·汉密尔顿美国海关大楼",
+      "lat": 40.704052,
+      "lon": -74.013745,
+      "x": -2373.1,
+      "z": 4928.9,
+      "y": 3.65,
+      "bin": 1000042
+    },
+    {
+      "id": "spruce8",
+      "name": "8 Spruce Street (New York by Gehry)",
+      "nameZh": "云杉街8号 · 盖里大厦",
+      "lat": 40.710907,
+      "lon": -74.005612,
+      "x": -1685.61,
+      "z": 4167.85,
+      "y": 8.66,
+      "bin": 1087485
+    },
+    {
+      "id": "leonard56",
+      "name": "56 Leonard Street (Jenga Tower)",
+      "nameZh": "伦纳德街56号 · 积木大厦",
+      "lat": 40.717657,
+      "lon": -74.0063,
+      "x": -1743.57,
+      "z": 3418.26,
+      "y": 5.5,
+      "bin": 1088646
+    },
+    {
+      "id": "park_place30",
+      "name": "30 Park Place (Four Seasons Downtown)",
+      "nameZh": "公园广场30号 · 四季酒店大厦",
+      "lat": 40.712838,
+      "lon": -74.009152,
+      "x": -1984.69,
+      "z": 3953.35,
+      "y": 8.08,
+      "bin": 1089428
+    },
+    {
+      "id": "greenwich125",
+      "name": "125 Greenwich Street",
+      "nameZh": "格林威治街125号",
+      "lat": 40.709109,
+      "lon": -74.012769,
+      "x": -2290.45,
+      "z": 4367.36,
+      "y": 5.5,
+      "bin": 1090832
+    },
+    {
+      "id": "municipal_bldg",
+      "name": "Manhattan Municipal Building",
+      "nameZh": "曼哈顿市政大楼",
+      "lat": 40.712968,
+      "lon": -74.003634,
+      "x": -1518.42,
+      "z": 3939.02,
+      "y": 9.93,
+      "bin": 1001394
+    },
+    {
+      "id": "thomas33_cityhall",
+      "name": "33 Thomas Street (AT&T Long Lines) & New York City Hall",
+      "nameZh": "托马斯街33号与纽约市政厅",
+      "lat": 40.716531,
+      "lon": -74.005892,
+      "x": -1709.12,
+      "z": 3543.31,
+      "y": 8.03,
+      "bin": 1085517
+    },
+    {
+      "id": "hy10",
+      "name": "10 Hudson Yards",
+      "nameZh": "哈德逊广场10号",
+      "lat": 40.752686,
+      "lon": -74.001525,
+      "x": -1339.41,
+      "z": -471.58,
+      "y": 5.45,
+      "bin": 1089323
+    },
+    {
+      "id": "hy15_shed",
+      "name": "15 Hudson Yards & The Shed",
+      "nameZh": "哈德逊广场15号与The Shed艺术中心",
+      "lat": 40.753341,
+      "lon": -74.002784,
+      "x": -1445.72,
+      "z": -544.34,
+      "y": 5.84,
+      "bin": 1089411
+    },
+    {
+      "id": "hy35",
+      "name": "35 Hudson Yards",
+      "nameZh": "哈德逊广场35号",
+      "lat": 40.754644,
+      "lon": -74.002258,
+      "x": -1401.27,
+      "z": -689.03,
+      "y": 6.5,
+      "bin": 1091590
+    },
+    {
+      "id": "hy50",
+      "name": "50 Hudson Yards",
+      "nameZh": "哈德逊广场50号",
+      "lat": 40.75453,
+      "lon": -74.000108,
+      "x": -1219.71,
+      "z": -676.33,
+      "y": 10.47,
+      "bin": 1090274
+    },
+    {
+      "id": "the_spiral",
+      "name": "The Spiral (66 Hudson Boulevard)",
+      "nameZh": "螺旋大厦 (哈德逊大道66号)",
+      "lat": 40.755238,
+      "lon": -73.999527,
+      "x": -1170.64,
+      "z": -754.95,
+      "y": 12.16,
+      "bin": 1090122
+    },
+    {
+      "id": "manhattan_west",
+      "name": "One Manhattan West & Two Manhattan West",
+      "nameZh": "曼哈顿西区一号与二号大楼",
+      "lat": 40.752728,
+      "lon": -73.997676,
+      "x": -1014.37,
+      "z": -476.19,
+      "y": 12.51,
+      "bin": 1089972
+    },
+    {
+      "id": "ny_times",
+      "name": "The New York Times Building",
+      "nameZh": "纽约时报大厦",
+      "lat": 40.755922,
+      "lon": -73.989691,
+      "x": -340.03,
+      "z": -830.82,
+      "y": 12.38,
+      "bin": 1087186
+    },
+    {
+      "id": "moynihan_farley",
+      "name": "Moynihan Train Hall (James A. Farley Building)",
+      "nameZh": "莫伊尼汉车站大厅 (法利大楼)",
+      "lat": 40.751542,
+      "lon": -73.995891,
+      "x": -863.64,
+      "z": -344.47,
+      "y": 11.14,
+      "bin": 1084820
+    },
+    {
+      "id": "worldwide_plaza",
+      "name": "One Worldwide Plaza",
+      "nameZh": "环球广场一号",
+      "lat": 40.762243,
+      "lon": -73.986952,
+      "x": -108.72,
+      "z": -1532.76,
+      "y": 17.4,
+      "bin": 1076203
+    },
+    {
+      "id": "hy55",
+      "name": "55 Hudson Yards",
+      "nameZh": "哈德逊广场55号",
+      "lat": 40.755225,
+      "lon": -74.001776,
+      "x": -1360.55,
+      "z": -753.54,
+      "y": 7.74,
+      "bin": 1089412
+    },
+    {
+      "id": "one_penn",
+      "name": "One Penn Plaza (PENN 1)",
+      "nameZh": "宾夕法尼亚广场一号",
+      "lat": 40.751192,
+      "lon": -73.992183,
+      "x": -550.5,
+      "z": -305.57,
+      "y": 11.42,
+      "bin": 1014387
+    },
+    {
+      "id": "grace_bldg",
+      "name": "W.R. Grace Building",
+      "nameZh": "格雷斯大厦",
+      "lat": 40.754689,
+      "lon": -73.982666,
+      "x": 253.2,
+      "z": -693.89,
+      "y": 20.18,
+      "bin": 1034196
+    },
+    {
+      "id": "american_radiator",
+      "name": "American Radiator Building",
+      "nameZh": "美国散热器大厦",
+      "lat": 40.752786,
+      "lon": -73.9838,
+      "x": 157.45,
+      "z": -482.57,
+      "y": 20.68,
+      "bin": 1080745
+    },
+    {
+      "id": "met_life_tower",
+      "name": "Metropolitan Life Insurance Company Tower",
+      "nameZh": "大都会人寿钟楼",
+      "lat": 40.741276,
+      "lon": -73.987358,
+      "x": -143.05,
+      "z": 795.61,
+      "y": 11.35,
+      "bin": 1016741
+    },
+    {
+      "id": "ny_life",
+      "name": "New York Life Building",
+      "nameZh": "纽约人寿大厦",
+      "lat": 40.742754,
+      "lon": -73.985584,
+      "x": 6.79,
+      "z": 631.48,
+      "y": 11.07,
+      "bin": 1016880
+    },
+    {
+      "id": "one_madison",
+      "name": "One Madison",
+      "nameZh": "麦迪逊一号",
+      "lat": 40.740518,
+      "lon": -73.988108,
+      "x": -206.4,
+      "z": 879.78,
+      "y": 11.45,
+      "bin": 1087769
+    },
+    {
+      "id": "chanin_dailynews",
+      "name": "Chanin Building & Daily News Building",
+      "nameZh": "查宁大厦与每日新闻大厦",
+      "lat": 40.751219,
+      "lon": -73.976687,
+      "x": 758.15,
+      "z": -308.59,
+      "y": 14.99,
+      "bin": 1036152
+    },
+    {
+      "id": "park270",
+      "name": "270 Park Avenue (JPMorgan Chase HQ)",
+      "nameZh": "公园大道270号 (摩根大通新总部)",
+      "lat": 40.755997,
+      "lon": -73.975982,
+      "x": 817.63,
+      "z": -839.19,
+      "y": 19.5,
+      "bin": 1091010
+    },
+    {
+      "id": "seagram",
+      "name": "Seagram Building",
+      "nameZh": "西格拉姆大厦",
+      "lat": 40.758387,
+      "lon": -73.971977,
+      "x": 1155.79,
+      "z": -1104.64,
+      "y": 14.67,
+      "bin": 1036465
+    },
+    {
+      "id": "lever_house",
+      "name": "Lever House",
+      "nameZh": "利华大厦",
+      "lat": 40.759603,
+      "lon": -73.972877,
+      "x": 1079.77,
+      "z": -1239.66,
+      "y": 16.12,
+      "bin": 1035732
+    },
+    {
+      "id": "park425",
+      "name": "425 Park Avenue",
+      "nameZh": "公园大道425号",
+      "lat": 40.760439,
+      "lon": -73.971035,
+      "x": 1235.29,
+      "z": -1332.53,
+      "y": 14.11,
+      "bin": 1036505
+    },
+    {
+      "id": "helmsley",
+      "name": "Helmsley Building",
+      "nameZh": "赫尔姆斯利大厦",
+      "lat": 40.754399,
+      "lon": -73.976104,
+      "x": 807.34,
+      "z": -661.73,
+      "y": 18.1,
+      "bin": 1036185
+    },
+    {
+      "id": "waldorf_stbarts",
+      "name": "Waldorf Astoria New York & St. Bartholomew's Church",
+      "nameZh": "华尔道夫酒店与圣巴塞洛缪教堂",
+      "lat": 40.756511,
+      "lon": -73.973347,
+      "x": 1040.13,
+      "z": -896.29,
+      "y": 16.64,
+      "bin": 1084771
+    },
+    {
+      "id": "madison550",
+      "name": "550 Madison Avenue (AT&T / Sony Building)",
+      "nameZh": "麦迪逊大道550号",
+      "lat": 40.761479,
+      "lon": -73.973499,
+      "x": 1027.22,
+      "z": -1447.99,
+      "y": 16.58,
+      "bin": 1035769
+    },
+    {
+      "id": "lipstick",
+      "name": "Lipstick Building (885 Third Avenue)",
+      "nameZh": "口红大厦 (第三大道885号)",
+      "lat": 40.757898,
+      "lon": -73.968844,
+      "x": 1420.35,
+      "z": -1050.38,
+      "y": 11,
+      "bin": 1038549
+    },
+    {
+      "id": "ge_570lex",
+      "name": "General Electric Building (570 Lexington Ave)",
+      "nameZh": "通用电气大厦 (莱克星顿大道570号)",
+      "lat": 40.757092,
+      "lon": -73.972451,
+      "x": 1115.78,
+      "z": -960.83,
+      "y": 15.41,
+      "bin": 1036459
+    },
+    {
+      "id": "gm_apple_cube",
+      "name": "General Motors Building & Apple Fifth Avenue Glass Cube",
+      "nameZh": "通用汽车大厦与第五大道苹果玻璃立方",
+      "lat": 40.763548,
+      "lon": -73.972269,
+      "x": 1131.04,
+      "z": -1677.76,
+      "y": 14.32,
+      "bin": 1036082
+    },
+    {
+      "id": "solow",
+      "name": "Solow Building",
+      "nameZh": "索洛大厦",
+      "lat": 40.763836,
+      "lon": -73.974936,
+      "x": 905.85,
+      "z": -1709.71,
+      "y": 15.94,
+      "bin": 1035071
+    },
+    {
+      "id": "radiocity_383mad",
+      "name": "Radio City Music Hall & 383 Madison Avenue",
+      "nameZh": "无线电城音乐厅与麦迪逊大道383号",
+      "lat": 40.759826,
+      "lon": -73.979276,
+      "x": 539.44,
+      "z": -1264.37,
+      "y": 19.71,
+      "bin": 1083862
+    },
+    {
+      "id": "one57",
+      "name": "One57",
+      "nameZh": "One57 摩天公寓",
+      "lat": 40.765515,
+      "lon": -73.979016,
+      "x": 561.34,
+      "z": -1896.13,
+      "y": 22.8,
+      "bin": 1088565
+    },
+    {
+      "id": "moma_53w53",
+      "name": "53W53 (MoMA Expansion Tower)",
+      "nameZh": "西53街53号 (MoMA扩建大厦)",
+      "lat": 40.761825,
+      "lon": -73.978162,
+      "x": 633.48,
+      "z": -1486.36,
+      "y": 20.1,
+      "bin": 1090777
+    },
+    {
+      "id": "cps220",
+      "name": "220 Central Park South",
+      "nameZh": "中央公园南220号",
+      "lat": 40.766971,
+      "lon": -73.980564,
+      "x": 430.63,
+      "z": -2057.81,
+      "y": 23.96,
+      "bin": 1090184
+    },
+    {
+      "id": "deutsche_columbus",
+      "name": "Deutsche Bank Center (Time Warner Center)",
+      "nameZh": "德意志银行中心 (哥伦布圆环)",
+      "lat": 40.768476,
+      "lon": -73.983098,
+      "x": 216.68,
+      "z": -2224.93,
+      "y": 24.84,
+      "bin": 1026318
+    },
+    {
+      "id": "plaza_hotel",
+      "name": "The Plaza Hotel",
+      "nameZh": "纽约广场酒店",
+      "lat": 40.764456,
+      "lon": -73.974449,
+      "x": 946.96,
+      "z": -1778.57,
+      "y": 15.07,
+      "bin": 1035253
+    },
+    {
+      "id": "cityspire_carnegie",
+      "name": "CitySpire Center & Carnegie Hall Tower",
+      "nameZh": "城市尖塔中心与卡内基音乐厅大厦",
+      "lat": 40.764244,
+      "lon": -73.979745,
+      "x": 499.8,
+      "z": -1754.98,
+      "y": 22.61,
+      "bin": 1076177
+    },
+    {
+      "id": "guggenheim",
+      "name": "Solomon R. Guggenheim Museum",
+      "nameZh": "古根海姆博物馆",
+      "lat": 40.783004,
+      "lon": -73.958892,
+      "x": 2259.87,
+      "z": -3838.6,
+      "y": 31.47,
+      "bin": 1046946
+    },
+    {
+      "id": "san_remo",
+      "name": "The San Remo",
+      "nameZh": "圣雷莫双塔公寓",
+      "lat": 40.778008,
+      "lon": -73.975134,
+      "x": 888.94,
+      "z": -3283.5,
+      "y": 25.05,
+      "bin": 1028714
+    },
+    {
+      "id": "dakota_beresford",
+      "name": "The Dakota & The Beresford",
+      "nameZh": "达科他公寓与贝雷斯福德公寓",
+      "lat": 40.776784,
+      "lon": -73.976151,
+      "x": 803.11,
+      "z": -3147.57,
+      "y": 25.63,
+      "bin": 1028637
+    },
+    {
+      "id": "eldorado_amnh",
+      "name": "The Eldorado & American Museum of Natural History",
+      "nameZh": "黄金国公寓与美国自然历史博物馆",
+      "lat": 40.788353,
+      "lon": -73.967675,
+      "x": 1518.37,
+      "z": -4432.42,
+      "y": 33.77,
+      "bin": 1031607
+    },
+    {
+      "id": "lincoln_center",
+      "name": "Lincoln Center for the Performing Arts",
+      "nameZh": "林肯表演艺术中心",
+      "lat": 40.772853,
+      "lon": -73.984718,
+      "x": 79.9,
+      "z": -2710.99,
+      "y": 23.95,
+      "bin": 1081022
+    },
+    {
+      "id": "stjohn_columbia",
+      "name": "Cathedral of St. John the Divine & Columbia Low Memorial Library",
+      "nameZh": "圣约翰大教堂与哥伦比亚大学洛氏图书馆",
+      "lat": 40.80376,
+      "lon": -73.96165,
+      "x": 2026.44,
+      "z": -6143.48,
+      "y": 37,
+      "bin": 1082706
+    },
+    {
+      "id": "high_line",
+      "name": "The High Line Elevated Park",
+      "nameZh": "高线公园",
+      "lat": 40.754213,
+      "lon": -74.005558,
+      "x": -1679.95,
+      "z": -641.22,
+      "y": 2.69,
+      "bin": 0
+    }
+  ],
+  "presets": [
+    {
+      "id": "overview",
+      "nameZh": "曼哈顿全景",
+      "nameEn": "Full Manhattan Aerial",
+      "lat": 40.735,
+      "lon": -73.992,
+      "camOffset": [
+        -2600,
+        1450,
+        3200
+      ],
+      "lookAtElev": 120,
+      "target": [
+        -535,
+        132,
+        1493
+      ]
+    },
+    {
+      "id": "midtown",
+      "nameZh": "帝国大厦 · 中城",
+      "nameEn": "Empire State & Midtown",
+      "lat": 40.7484,
+      "lon": -73.9857,
+      "camOffset": [
+        580,
+        460,
+        680
+      ],
+      "lookAtElev": 165,
+      "target": [
+        -3,
+        180,
+        4
+      ]
+    },
+    {
+      "id": "billionaires_row",
+      "nameZh": "亿万富豪大道 · 中央公园塔",
+      "nameEn": "Billionaires' Row & Central Park Tower",
+      "lat": 40.7658,
+      "lon": -73.9792,
+      "camOffset": [
+        -340,
+        360,
+        -560
+      ],
+      "lookAtElev": 220,
+      "target": [
+        546,
+        243,
+        -1928
+      ]
+    },
+    {
+      "id": "hudson_yds",
+      "nameZh": "哈德逊广场 · The Edge",
+      "nameEn": "30 Hudson Yards, The Edge & Vessel",
+      "lat": 40.7539,
+      "lon": -74.0012,
+      "camOffset": [
+        -480,
+        290,
+        360
+      ],
+      "lookAtElev": 160,
+      "target": [
+        -1312,
+        166,
+        -606
+      ]
+    },
+    {
+      "id": "times_sq",
+      "nameZh": "时代广场",
+      "nameEn": "Times Square & Pedestrian Plazas",
+      "lat": 40.7577,
+      "lon": -73.9857,
+      "camOffset": [
+        210,
+        145,
+        -385
+      ],
+      "lookAtElev": 42,
+      "target": [
+        -3,
+        57,
+        -1028
+      ]
+    },
+    {
+      "id": "grand_central",
+      "nameZh": "中央车站 · 大都会人寿",
+      "nameEn": "Grand Central, One Vanderbilt & MetLife",
+      "lat": 40.7528,
+      "lon": -73.9772,
+      "camOffset": [
+        -298,
+        360,
+        426
+      ],
+      "lookAtElev": 185,
+      "target": [
+        715,
+        202,
+        -484
+      ]
+    },
+    {
+      "id": "st_patricks",
+      "nameZh": "五大道 · 圣帕特里克",
+      "nameEn": "St. Patrick's Cathedral & 5th Ave",
+      "lat": 40.75862,
+      "lon": -73.9764,
+      "camOffset": [
+        -144,
+        44,
+        13
+      ],
+      "lookAtElev": 48,
+      "target": [
+        782,
+        70,
+        -1130
+      ]
+    },
+    {
+      "id": "nypl",
+      "nameZh": "纽约图书馆 · 美国银行塔",
+      "nameEn": "NY Public Library, Bryant Park & BofA",
+      "lat": 40.7538,
+      "lon": -73.983,
+      "camOffset": [
+        220,
+        185,
+        160
+      ],
+      "lookAtElev": 55,
+      "target": [
+        225,
+        76,
+        -595
+      ]
+    },
+    {
+      "id": "met_museum",
+      "nameZh": "大都会艺术博物馆",
+      "nameEn": "The Metropolitan Museum of Art (5th Ave)",
+      "lat": 40.77942,
+      "lon": -73.96285,
+      "camOffset": [
+        124,
+        45,
+        -65
+      ],
+      "lookAtElev": 22,
+      "target": [
+        1926,
+        44,
+        -3441
+      ]
+    },
+    {
+      "id": "bethesda",
+      "nameZh": "中央公园 · 贝塞斯达",
+      "nameEn": "Bethesda Terrace, Fountain & Bow Bridge",
+      "lat": 40.77475,
+      "lon": -73.97125,
+      "camOffset": [
+        -140,
+        62,
+        -245
+      ],
+      "lookAtElev": 18,
+      "target": [
+        1217,
+        32,
+        -2922
+      ]
+    },
+    {
+      "id": "flatiron",
+      "nameZh": "熨斗大厦 · 麦迪逊广场",
+      "nameEn": "Flatiron Building & Madison Sq Plaza",
+      "lat": 40.7411,
+      "lon": -73.9897,
+      "camOffset": [
+        160,
+        110,
+        -240
+      ],
+      "lookAtElev": 45,
+      "target": [
+        -341,
+        57,
+        815
+      ]
+    },
+    {
+      "id": "washington_sq",
+      "nameZh": "华盛顿广场凯旋门",
+      "nameEn": "Washington Square Arch & 5th Ave Vista",
+      "lat": 40.73124,
+      "lon": -73.9971,
+      "camOffset": [
+        -48,
+        38,
+        128
+      ],
+      "lookAtElev": 18,
+      "target": [
+        -966,
+        26,
+        1910
+      ]
+    },
+    {
+      "id": "wall_st",
+      "nameZh": "华尔街 · 纽交所",
+      "nameEn": "Wall Street, NYSE & 40 Wall St Spire",
+      "lat": 40.70698,
+      "lon": -74.01034,
+      "camOffset": [
+        70,
+        160,
+        -124
+      ],
+      "lookAtElev": 118,
+      "target": [
+        -2085,
+        126,
+        4604
+      ]
+    },
+    {
+      "id": "fidi",
+      "nameZh": "世贸一号 · 下城金融区",
+      "nameEn": "One WTC & Financial District",
+      "lat": 40.7127,
+      "lon": -74.0134,
+      "camOffset": [
+        -720,
+        420,
+        780
+      ],
+      "lookAtElev": 175,
+      "target": [
+        -2344,
+        178,
+        3969
+      ]
+    },
+    {
+      "id": "brooklyn_b",
+      "nameZh": "布鲁克林大桥",
+      "nameEn": "Brooklyn Bridge",
+      "lat": 40.7061,
+      "lon": -73.9969,
+      "camOffset": [
+        520,
+        210,
+        620
+      ],
+      "lookAtElev": 55,
+      "target": [
+        -949,
+        57,
+        4702
+      ]
+    },
+    {
+      "id": "liberty",
+      "nameZh": "自由女神像",
+      "nameEn": "Statue of Liberty",
+      "lat": 40.6892,
+      "lon": -74.0445,
+      "camOffset": [
+        145,
+        78,
+        175
+      ],
+      "lookAtElev": 46,
+      "target": [
+        -4973,
+        48,
+        6577
+      ]
+    }
+  ]
+}

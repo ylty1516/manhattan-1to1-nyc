@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MANHATTAN 1:1 — 纽约曼哈顿真实比例开放世界三维城市</title>
+  <link rel="icon" href="data:," />
+  <script>
+    (function () {
+      var base = new URL("./", document.baseURI).pathname;
+      if (!base.endsWith("/")) base += "/";
+      window.__NYC_ASSET_BASE__ = base;
+      if (base === "/") return;
+      var rootAssetRe = /^\/(data|models|audio)\//;
+      function rewriteUrl(u) {
+        if (typeof u !== "string") return u;
+        if (rootAssetRe.test(u)) return base + u.slice(1);
+        return u;
+      }
+      if (typeof window.fetch === "function") {
+        var origFetch = window.fetch.bind(window);
+        window.fetch = function (input, init) {
+          if (typeof input === "string") {
+            return origFetch(rewriteUrl(input), init);
+          }
+          if (input && typeof input.url === "string") {
+            try {
+              var parsed = new URL(input.url, location.href);
+              if (parsed.origin === location.origin && rootAssetRe.test(parsed.pathname)) {
+                var nextUrl = parsed.origin + base + parsed.pathname.slice(1) + parsed.search + parsed.hash;
+                return origFetch(new Request(nextUrl, input), init);
+              }
+            } catch (_) {}
+          }
+          return origFetch(input, init);
+        };
+      }
+      if (typeof window.Audio === "function") {
+        var OrigAudio = window.Audio;
+        var WrappedAudio = function (src) {
+          return arguments.length > 0 ? new OrigAudio(rewriteUrl(src)) : new OrigAudio();
+        };
+        WrappedAudio.prototype = OrigAudio.prototype;
+        try {
+          Object.setPrototypeOf(WrappedAudio, OrigAudio);
+        } catch (_) {}
+        window.Audio = WrappedAudio;
+      }
+      if (typeof HTMLMediaElement !== "undefined") {
+        var desc = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, "src");
+        if (desc && desc.set) {
+          Object.defineProperty(HTMLMediaElement.prototype, "src", {
+            configurable: true,
+            enumerable: desc.enumerable,
+            get: desc.get,
+            set: function (val) {
+              return desc.set.call(this, rewriteUrl(val));
+            },
+          });
+        }
+      }
+    })();
+  </script>
+  <link rel="stylesheet" href="/src/style.css" />
+</head>
+<body>
+  <div id="app">
+    <canvas id="city-canvas"></canvas>
+
+    <!-- Dynamic GTA-6 Minimalist HUD Root (gtaRadar, minimalChrome, radialWheel, worldMapModal, studioDrawer, drivingHud) -->
+    <div id="hud-root"></div>
+
+    <!-- Loading Screen -->
+    <div id="loading-screen">
+      <div id="loading-overlay">
+        <div class="loader-card">
+          <div class="loader-badge">NYC · 1:1 REAL SCALE · WEBGL2 OPEN WORLD</div>
+          <h1>MANHATTAN <span>1:1</span></h1>
+          <p id="loading-status">正在加载纽约官方地理数据与三维区块...</p>
+          <div class="progress-track"><div id="loading-bar"></div></div>
+          <div class="loader-meta">
+            <span>WGS84 ENU 1m = 1.000u</span>
+            <span id="loading-pct">0%</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Building Inspector Drawer (Hidden until clicking any of the 45,169 NYC buildings / 89 Hero Landmarks) -->
+    <section id="inspector-panel" class="glass-panel hidden">
+      <div class="panel-header">
+        <div>
+          <div class="insp-tag" id="insp-district">Midtown Manhattan</div>
+          <h2 id="insp-title">Empire State Building</h2>
+          <div class="insp-sub" id="insp-subtitle">帝国大厦</div>
+        </div>
+        <button type="button" id="btn-close-inspector" class="icon-btn" title="关闭详情">✕</button>
+      </div>
+      <div class="insp-metrics">
+        <div class="metric-box">
+          <span class="m-label">实测屋顶高度</span>
+          <span class="m-val" id="insp-height">381.0 m</span>
+          <span class="m-sub" id="insp-height-ft">1,250 ft</span>
+        </div>
+        <div class="metric-box">
+          <span class="m-label">估算楼层</span>
+          <span class="m-val" id="insp-floors">102 F</span>
+          <span class="m-sub" id="insp-year">建于 1931</span>
+        </div>
+        <div class="metric-box">
+          <span class="m-label">地面海拔</span>
+          <span class="m-val" id="insp-elev">15.2 m</span>
+          <span class="m-sub" id="insp-style">Art Deco</span>
+        </div>
+      </div>
+      <div class="insp-details">
+        <div class="detail-row"><span>NYC 官方 BIN</span><strong id="insp-bin">1015862</strong></div>
+        <div class="detail-row"><span>街道地址</span><strong id="insp-addr">350 5th Avenue</strong></div>
+        <div class="detail-row"><span>WGS84 坐标</span><strong id="insp-coords">40.7484°N, 73.9857°W</strong></div>
+      </div>
+      <div class="insp-actions">
+        <button type="button" id="btn-insp-fly" class="primary-btn">✈ 飞至建筑</button>
+        <button type="button" id="btn-insp-street" class="secondary-btn">🚶 街道仰视</button>
+      </div>
+    </section>
+
+    <!-- 1:1 Ruler HUD Toast (Transient) -->
+    <div id="ruler-banner" class="glass-panel hidden">
+      <span id="ruler-text">1:1 测距模式：点击地图上第一个点...</span>
+      <button type="button" id="btn-clear-ruler" class="mini-btn">清除</button>
+      <button type="button" id="btn-exit-ruler" class="mini-btn">退出</button>
+    </div>
+
+    <!-- Ride-Taxi Floating Mini-Pill (Transient) -->
+    <div id="taxi-banner" class="glass-panel hidden">
+      <span id="taxi-status-text">🚕 正在乘坐 NYC 黄出租车 · 0 km/h</span>
+      <button type="button" id="btn-next-taxi" class="mini-btn taxi-accent-btn" title="切换至另一辆曼哈顿中城黄出租车 (快捷键 N)">换乘下一辆 (N)</button>
+      <button type="button" id="btn-exit-taxi" class="mini-btn">下车</button>
+    </div>
+
+    <!-- Background Progressive Streaming Pill (Auto-hides upon completion) -->
+    <div id="streaming-pill" class="hidden">
+      <span class="stream-dot"></span>
+      <span id="streaming-pill-text">流式加载外围街区 0/32...</span>
+    </div>
+
+    <!-- GLB Export Modal (Opened from Studio Drawer) -->
+    <div id="export-modal" class="modal-backdrop hidden">
+      <div class="modal-card glass-panel">
+        <div class="panel-header">
+          <span>导出 1:1 标准 GLB 三维模型</span>
+          <button type="button" id="btn-close-export" class="icon-btn">✕</button>
+        </div>
+        <p class="modal-desc">
+          所有导出模型均严格采用 <strong>1:1 真实米制单位（1 unit = 1 meter）</strong> 与标准 PBR 材质，可直接拖入 Blender、Godot、Unreal Engine 5 或 Windows 3D 查看器。
+        </p>
+        <div class="export-options">
+          <button type="button" class="export-opt" data-scope="landmarks">
+            <strong>🏛️ 89 座标志性地标与五大跨河大桥</strong>
+            <span>帝国大厦、世贸中心群、中央公园塔、斯坦威塔、哈德逊广场、摩根大通新总部、大都会艺术博物馆、林肯中心等 89 座精模地标与五大跨河大桥</span>
+          </button>
+          <button type="button" class="export-opt" data-scope="local">
+            <strong>📍 当前视角周边 1.2 km 真实街区</strong>
+            <span>导出相机目标周围 1.2 公里范围内的全部实测建筑、地标与地形（推荐导入引擎二次编辑）</span>
+          </button>
+          <button type="button" class="export-opt" data-scope="midtown">
+            <strong>🏙️ 曼哈顿中城 + 下城核心区</strong>
+            <span>涵盖下城金融区、布鲁克林大桥、中城天际线与中央公园南侧的高密度建筑群</span>
+          </button>
+          <button type="button" class="export-opt" data-scope="full">
+            <strong>🗽 曼哈顿全岛完整城市模型（45,000+ 建筑）</strong>
+            <span>完整 1:1 曼哈顿全岛地形、水岸、道路、公园、全部建筑与地标（标准 PBR 材质，生成需数秒）</span>
+          </button>
+        </div>
+        <div id="export-status" class="export-status"></div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      function showBootError(msg) {
+        var st = document.getElementById("loading-status");
+        if (st) {
+          st.style.color = "#ff9e7d";
+          st.innerHTML = msg + ' <button onclick="location.replace(location.pathname + \'?r=\' + Date.now())" style="margin-left:8px;padding:3px 9px;border-radius:6px;border:1px solid rgba(255,255,255,0.28);background:rgba(76,194,255,0.22);color:#fff;cursor:pointer;">强制刷新</button>';
+        }
+      }
+      if (location.protocol === "file:") {
+        showBootError("当前通过本地文件直接打开，浏览器会拦截三维数据加载；请访问 http://127.0.0.1:5173");
+        return;
+      }
+      window.addEventListener("error", function (e) {
+        if (!window.__NYC_APP_BOOTED__) {
+          showBootError("初始化失败：" + (e.message || "脚本加载被拦截或缓存过期"));
+        }
+      });
+      window.addEventListener("unhandledrejection", function (e) {
+        if (!window.__NYC_APP_BOOTED__) {
+          var reason = e.reason && e.reason.message ? e.reason.message : String(e.reason || "未知异步错误");
+          showBootError("加载异常：" + reason);
+        }
+      });
+      setTimeout(function () {
+        if (!window.__NYC_APP_STARTED__) {
+          showBootError("模块加载超时（可能是浏览器旧缓存导致），请点击右侧按钮强制刷新或按 Ctrl+Shift+R");
+        }
+      }, 10000);
+    })();
+  </script>
+  <script type="module" src="/src/main.js" onerror="var s=document.getElementById('loading-status');if(s){s.style.color='#ff9e7d';s.textContent='核心脚本加载失败，请按 Ctrl+Shift+R 强制刷新页面或确认本地服务已运行。';}"></script>
+</body>
+</html>

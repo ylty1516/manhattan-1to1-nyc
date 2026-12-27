@@ -1,0 +1,19 @@
+{
+  "name": "nyc-1to1-city",
+  "version": "1.0.0",
+  "private": true,
+  "description": "1:1 Scale Code-Built Manhattan / New York City 3D Model powered by real GIS data and procedural Three.js architecture",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --port 5173 --host --force",
+    "build": "vite build",
+    "preview": "vite preview --port 5173 --host"
+  },
+  "dependencies": {
+    "earcut": "^3.0.2",
+    "three": "^0.172.0"
+  },
+  "devDependencies": {
+    "vite": "^6.1.0"
+  }
+}

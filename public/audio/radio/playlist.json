@@ -1,0 +1,20 @@
+[
+  {
+    "id": "flow_golden_hour_cruise",
+    "title": "Flow · Golden Hour Cruise",
+    "url": "audio/bgm_day_roam.mp3",
+    "artist": "Google Flow Music (Lyria 4)"
+  },
+  {
+    "id": "flow_midnight_rain",
+    "title": "Flow · Midnight Rain",
+    "url": "audio/bgm_midnight_rain.mp3",
+    "artist": "Google Flow Music (Lyria 4)"
+  },
+  {
+    "id": "nyc_golden_cruise",
+    "title": "NYC Golden Cruise FM",
+    "url": "audio/radio_nyc_cruise.mp3",
+    "artist": "Manhattan Lo-Fi Collective"
+  }
+]

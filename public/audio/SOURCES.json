@@ -1,0 +1,738 @@
+{
+  "eng_v12_idle.mp3": {
+    "sources": [
+      {
+        "file": "v12_idle.wav",
+        "url": "https://api.github.com/repos/stuntrally/stuntrally3/contents/data/sounds/engines/v12d-1.wav",
+        "license": "CC-BY-4.0",
+        "credit": "StuntRally3 / CryHam (v12d-1.wav, 1000 RPM V12)"
+      }
+    ],
+    "loop": true,
+    "channels": 1,
+    "bitrate": "128k",
+    "target_lufs": -18.0
+  },
+  "eng_v12_mid.mp3": {
+    "sources": [
+      {
+        "file": "v12_mid.wav",
+        "url": "https://api.github.com/repos/stuntrally/stuntrally3/contents/data/sounds/engines/v12d-4.wav",
+        "license": "CC-BY-4.0",
+        "credit": "StuntRally3 / CryHam (v12d-4.wav, 4000 RPM V12)"
+      }
+    ],
+    "loop": true,
+    "channels": 1,
+    "bitrate": "128k",
+    "target_lufs": -18.0
+  },
+  "eng_v12_high.mp3": {
+    "sources": [
+      {
+        "file": "v12_mid.wav",
+        "url": "https://api.github.com/repos/stuntrally/stuntrally3/contents/data/sounds/engines/v12d-4.wav",
+        "license": "CC-BY-4.0",
+        "credit": "StuntRally3 / CryHam (v12d-4.wav, 4000 RPM V12)"
+      }
+    ],
+    "loop": true,
+    "channels": 1,
+    "bitrate": "128k",
+    "target_lufs": -18.0
+  },
+  "eng_flat6_mid.mp3": {
+    "sources": [
+      {
+        "file": "flat6_mid.wav",
+        "url": "https://api.github.com/repos/stuntrally/stuntrally3/contents/data/sounds/engines/b-i6r-4.wav",
+        "license": "CC-BY-4.0",
+        "credit": "StuntRally3 / CryHam (b-i6r-4.wav, 4000 RPM 512hp 6-cyl)"
+      }
+    ],
+    "loop": true,
+    "channels": 1,
+    "bitrate": "128k",
+    "target_lufs": -18.0
+  },
+  "eng_flat6_high.mp3": {
+    "sources": [
+      {
+        "file": "flat6_mid.wav",
+        "url": "https://api.github.com/repos/stuntrally/stuntrally3/contents/data/sounds/engines/b-i6r-4.wav",
+        "license": "CC-BY-4.0",
+        "credit": "StuntRally3 / CryHam (b-i6r-4.wav, 4000 RPM 512hp 6-cyl)"
+      }
+    ],
+    "loop": true,
+    "channels": 1,
+    "bitrate": "128k",
+    "target_lufs": -18.0
+  },
+  "eng_v8_idle.mp3": {
+    "sources": [
+      {
+        "file": "v8_idle.wav",
+        "url": "https://api.github.com/repos/stuntrally/stuntrally3/contents/data/sounds/engines/exh-1.wav",
+        "license": "CC-BY-4.0",
+        "credit": "StuntRally3 / CryHam (exh-1.wav, 1000 RPM 6.6L V8)"
+      }
+    ],
+    "loop": true,
+    "channels": 1,
+    "bitrate": "128k",
+    "target_lufs": -18.0
+  },
+  "eng_v8_mid.mp3": {
+    "sources": [
+      {
+        "file": "v8_mid.wav",
+        "url": "https://api.github.com/repos/stuntrally/stuntrally3/contents/data/sounds/engines/exh-4.wav",
+        "license": "CC-BY-4.0",
+        "credit": "StuntRally3 / CryHam (exh-4.wav, 4000 RPM 6.6L V8)"
+      }
+    ],
+    "loop": true,
+    "channels": 1,
+    "bitrate": "128k",
+    "target_lufs": -18.0
+  },
+  "eng_v8_high.mp3": {
+    "sources": [
+      {
+        "file": "v8_high.wav",
+        "url": "https://api.github.com/repos/stuntrally/stuntrally3/contents/data/sounds/engines/exh-7.wav",
+        "license": "CC-BY-4.0",
+        "credit": "StuntRally3 / CryHam (exh-7.wav, 7000 RPM 6.6L V8)"
+      }
+    ],
+    "loop": true,
+    "channels": 1,
+    "bitrate": "128k",
+    "target_lufs": -18.0
+  },
+  "eng_v6_idle.mp3": {
+    "sources": [
+      {
+        "file": "fs_v6_idle_522225.mp3",
+        "url": "https://cdn.freesound.org/previews/522/522225_9250976-hq.mp3",
+        "license": "CC0-1.0",
+        "credit": "Freesound #522225 (Vehicle Car Exterior Idle Loop, CC0)"
+      }
+    ],
+    "loop": true,
+    "channels": 1,
+    "bitrate": "128k",
+    "target_lufs": -18.0
+  },
+  "eng_v6_mid.mp3": {
+    "sources": [
+      {
+        "file": "v6_mid.wav",
+        "url": "https://api.github.com/repos/stuntrally/stuntrally3/contents/data/sounds/engines/tsu-3.wav",
+        "license": "CC-BY-4.0",
+        "credit": "StuntRally3 / CryHam (tsu-3.wav, 3000 RPM Sedan/SUV)"
+      }
+    ],
+    "loop": true,
+    "channels": 1,
+    "bitrate": "128k",
+    "target_lufs": -18.0
+  },
+  "eng_v6_high.mp3": {
+    "sources": [
+      {
+        "file": "v6_mid.wav",
+        "url": "https://api.github.com/repos/stuntrally/stuntrally3/contents/data/sounds/engines/tsu-3.wav",
+        "license": "CC-BY-4.0",
+        "credit": "StuntRally3 / CryHam (tsu-3.wav, 3000 RPM Sedan/SUV)"
+      }
+    ],
+    "loop": true,
+    "channels": 1,
+    "bitrate": "128k",
+    "target_lufs": -18.0
+  },
+  "tire_drift_loop.mp3": {
+    "sources": [
+      {
+        "file": "sr_tire_squeal.wav",
+        "url": "https://api.github.com/repos/stuntrally/stuntrally3/contents/data/sounds/surface/tire_squeal_10.wav",
+        "license": "CC0-1.0 / Open-Source",
+        "credit": "StuntRally3 / VDrift real asphalt tire skid (fallback Freesound #71738 Chrysler tire squeal CC0)"
+      }
+    ],
+    "loop": true,
+    "channels": 1,
+    "bitrate": "128k",
+    "target_lufs": -18.0
+  },
+  "exhaust_pop.mp3": {
+    "sources": [
+      {
+        "file": "fs_antilag_797835.mp3",
+        "url": "https://cdn.freesound.org/previews/797/797835_15956618-hq.mp3",
+        "license": "CC0-1.0",
+        "credit": "Freesound #797835 modusmogulus (Car Antilag Exhaust Pop, CC0)"
+      }
+    ],
+    "loop": false,
+    "channels": 1,
+    "bitrate": "128k",
+    "target_lufs": -13.0
+  },
+  "horn_nyc.mp3": {
+    "sources": [
+      {
+        "file": "fs_horn_349922.mp3",
+        "url": "https://cdn.freesound.org/previews/349/349922_2866779-hq.mp3",
+        "license": "CC0-1.0",
+        "credit": "Freesound #349922 (Car Horn Honk, CC0)"
+      }
+    ],
+    "loop": true,
+    "channels": 1,
+    "bitrate": "128k",
+    "target_lufs": -17.0
+  },
+  "siren_nypd_loop.mp3": {
+    "sources": [
+      {
+        "file": "fs_siren_159753.mp3",
+        "url": "https://cdn.freesound.org/previews/159/159753_221578-hq.mp3",
+        "license": "CC0-1.0",
+        "credit": "Freesound #159753 conleec (Police Siren Wailer Static, CC0)"
+      }
+    ],
+    "loop": true,
+    "channels": 1,
+    "bitrate": "128k",
+    "target_lufs": -18.0
+  },
+  "sfx_crash_heavy.mp3": {
+    "sources": [
+      {
+        "file": "fs_crash_592388.mp3",
+        "url": "https://cdn.freesound.org/previews/592/592388_11537497-hq.mp3",
+        "license": "CC0-1.0",
+        "credit": "Freesound #592388 (Car Crash Metal Impact, CC0)"
+      }
+    ],
+    "loop": false,
+    "channels": 1,
+    "bitrate": "128k",
+    "target_lufs": -13.0
+  },
+  "sfx_hydrant_water.mp3": {
+    "sources": [
+      {
+        "file": "fs_water_754321.mp3",
+        "url": "https://cdn.freesound.org/previews/754/754321_16176309-hq.mp3",
+        "license": "CC0-1.0",
+        "credit": "Freesound #754321 (Pressurized Water Hose Spray, CC0)"
+      }
+    ],
+    "loop": false,
+    "channels": 1,
+    "bitrate": "128k",
+    "target_lufs": -13.5
+  },
+  "sfx_glass_shatter.mp3": {
+    "sources": [
+      {
+        "file": "fs_glass_861044.mp3",
+        "url": "https://cdn.freesound.org/previews/861/861044_14269391-hq.mp3",
+        "license": "CC0-1.0",
+        "credit": "Freesound #861044 ElevatorFan2020 (Hard Glass Break 3, CC0)"
+      }
+    ],
+    "loop": false,
+    "channels": 1,
+    "bitrate": "128k",
+    "target_lufs": -13.5
+  },
+  "sfx_metal_clatter.mp3": {
+    "sources": [
+      {
+        "file": "fs_metal_873900.mp3",
+        "url": "https://cdn.freesound.org/previews/873/873900_19181807-hq.mp3",
+        "license": "CC0-1.0",
+        "credit": "Freesound #873900 (Metal Trash Bin Clatter, CC0)"
+      }
+    ],
+    "loop": false,
+    "channels": 1,
+    "bitrate": "128k",
+    "target_lufs": -13.0
+  },
+  "sfx_ped_launch.mp3": {
+    "sources": [
+      {
+        "file": "fs_body_344402.mp3",
+        "url": "https://cdn.freesound.org/previews/344/344402_4986214-hq.mp3",
+        "license": "CC0-1.0",
+        "credit": "Freesound #344402 (Body Wall Impact Thud, CC0)"
+      },
+      {
+        "file": "fs_whoosh_767407.mp3",
+        "url": "https://cdn.freesound.org/previews/767/767407_13973196-hq.mp3",
+        "license": "CC0-1.0",
+        "credit": "Freesound #767407 Vrymaa (Air Whoosh Collection, CC0)"
+      },
+      {
+        "file": "fs_gasp_264376.mp3",
+        "url": "https://cdn.freesound.org/previews/264/264376_1654262-hq.mp3",
+        "license": "CC0-1.0",
+        "credit": "Freesound #264376 HowardV (Small Crowd Gasp Shock Surprise, CC0)"
+      }
+    ],
+    "loop": false,
+    "channels": 1,
+    "bitrate": "128k",
+    "target_lufs": -13.0
+  },
+  "ambience_nyc_loop.mp3": {
+    "sources": [
+      {
+        "file": "fs_nyc_amb_214319.mp3",
+        "url": "https://cdn.freesound.org/previews/214/214319_1175748-hq.mp3",
+        "license": "CC0-1.0",
+        "credit": "Freesound #214319 lazymonk (New York Street Ambience, CC0)"
+      }
+    ],
+    "loop": true,
+    "channels": 2,
+    "bitrate": "128k",
+    "target_lufs": -18.5
+  },
+  "radio_nyc_cruise.mp3": {
+    "sources": [
+      {
+        "file": "fs_radio_lofi_714579.mp3",
+        "url": "https://cdn.freesound.org/previews/714/714579_6142149-hq.mp3",
+        "license": "CC0-1.0",
+        "credit": "Freesound #714579 (Chill Lofi Sleepy Soft Lo-Fi Music Loop, CC0)"
+      },
+      {
+        "file": "fs_radio_epiano_629178.mp3",
+        "url": "https://cdn.freesound.org/previews/629/629178_12574855-hq.mp3",
+        "license": "CC0-1.0",
+        "credit": "Freesound #629178 (Simple Lofi Vinyl E-Piano Loop 95 BPM, CC0)"
+      }
+    ],
+    "loop": true,
+    "channels": 2,
+    "bitrate": "160k",
+    "target_lufs": -18.0
+  },
+  "sfx_bldg_blast.mp3": {
+    "sources": [
+      {
+        "file": "sfx_crash_heavy.mp3",
+        "url": "local://public/audio/sfx_crash_heavy.mp3",
+        "license": "CC0-1.0",
+        "credit": "Freesound #592388 layered crash impact"
+      },
+      {
+        "file": "physical_blast_canyon_ir",
+        "url": "local://scripts/build_audio_assets.py",
+        "license": "MIT",
+        "credit": "Physical sub-bass shockwave + filtered burst-noise + Manhattan canyon convolution IR"
+      }
+    ],
+    "loop": false,
+    "channels": 1,
+    "bitrate": "128k",
+    "target_lufs": -13.5
+  },
+  "sfx_bldg_glass.mp3": {
+    "sources": [
+      {
+        "file": "sfx_glass_shatter.mp3",
+        "url": "local://public/audio/sfx_glass_shatter.mp3",
+        "license": "CC0-1.0",
+        "credit": "Freesound #861044 cascading multi-grain curtain-wall glass shatter"
+      },
+      {
+        "file": "physical_glass_cascade",
+        "url": "local://scripts/build_audio_assets.py",
+        "license": "MIT",
+        "credit": "Multi-grain tempered glass rain + warm de-harsh canyon reflection"
+      }
+    ],
+    "loop": false,
+    "channels": 1,
+    "bitrate": "128k",
+    "target_lufs": -14.0
+  },
+  "sfx_bldg_collapse.mp3": {
+    "sources": [
+      {
+        "file": "sfx_crash_heavy.mp3",
+        "url": "local://public/audio/sfx_crash_heavy.mp3",
+        "license": "CC0-1.0",
+        "credit": "Freesound #592388 layered concrete pancake impacts"
+      },
+      {
+        "file": "sfx_metal_clatter.mp3",
+        "url": "local://public/audio/sfx_metal_clatter.mp3",
+        "license": "CC0-1.0",
+        "credit": "Freesound #873900 pitched steel-girder shear & settling"
+      },
+      {
+        "file": "physical_pancake_collapse",
+        "url": "local://scripts/build_audio_assets.py",
+        "license": "MIT",
+        "credit": "Structural steel-groan + 11-story pancake sub-impacts + pyroclastic surge + canyon IR"
+      }
+    ],
+    "loop": false,
+    "channels": 1,
+    "bitrate": "128k",
+    "target_lufs": -13.5
+  },
+  "sfx_bldg_rubble.mp3": {
+    "sources": [
+      {
+        "file": "sfx_crash_heavy.mp3",
+        "url": "local://public/audio/sfx_crash_heavy.mp3",
+        "license": "CC0-1.0",
+        "credit": "Freesound #592388 heavy falling masonry slab ground thuds"
+      },
+      {
+        "file": "physical_masonry_rubble",
+        "url": "local://scripts/build_audio_assets.py",
+        "license": "MIT",
+        "credit": "Multi-transient concrete slab impacts + dry masonry gravel scatter"
+      }
+    ],
+    "loop": false,
+    "channels": 1,
+    "bitrate": "128k",
+    "target_lufs": -13.8
+  },
+  "sfx_gta_pistol.mp3": {
+    "sources": [
+      {
+        "file": "exhaust_pop.mp3",
+        "url": "local://public/audio/exhaust_pop.mp3",
+        "license": "CC0-1.0",
+        "credit": "Freesound #797835 transient detonation core"
+      },
+      {
+        "file": "sfx_metal_clatter.mp3",
+        "url": "local://public/audio/sfx_metal_clatter.mp3",
+        "license": "CC0-1.0",
+        "credit": "Freesound #873900 mechanical slide click"
+      },
+      {
+        "file": "physical_9mm_canyon",
+        "url": "local://scripts/build_audio_assets.py",
+        "license": "MIT",
+        "credit": "9mm barrel shock + propellant burst + Manhattan canyon slapback IR"
+      }
+    ],
+    "loop": false,
+    "channels": 1,
+    "bitrate": "128k",
+    "target_lufs": -13.0
+  },
+  "sfx_gta_rifle.mp3": {
+    "sources": [
+      {
+        "file": "exhaust_pop.mp3",
+        "url": "local://public/audio/exhaust_pop.mp3",
+        "license": "CC0-1.0",
+        "credit": "Freesound #797835 high-pressure muzzle bark"
+      },
+      {
+        "file": "sfx_metal_clatter.mp3",
+        "url": "local://public/audio/sfx_metal_clatter.mp3",
+        "license": "CC0-1.0",
+        "credit": "Freesound #873900 M4A1 bolt-carrier action"
+      },
+      {
+        "file": "physical_m4a1_canyon",
+        "url": "local://scripts/build_audio_assets.py",
+        "license": "MIT",
+        "credit": "M4A1 supersonic crack + gas-port body + Manhattan canyon IR"
+      }
+    ],
+    "loop": false,
+    "channels": 1,
+    "bitrate": "128k",
+    "target_lufs": -13.0
+  },
+  "sfx_gta_shotgun.mp3": {
+    "sources": [
+      {
+        "file": "exhaust_pop.mp3",
+        "url": "local://public/audio/exhaust_pop.mp3",
+        "license": "CC0-1.0",
+        "credit": "Freesound #797835 low-pitched 12-gauge muzzle cannon"
+      },
+      {
+        "file": "sfx_metal_clatter.mp3",
+        "url": "local://public/audio/sfx_metal_clatter.mp3",
+        "license": "CC0-1.0",
+        "credit": "Freesound #873900 12-gauge pump-action rack foley"
+      },
+      {
+        "file": "physical_12ga_canyon",
+        "url": "local://scripts/build_audio_assets.py",
+        "license": "MIT",
+        "credit": "12-gauge sub-cannon + scattergun blast + Manhattan canyon IR"
+      }
+    ],
+    "loop": false,
+    "channels": 1,
+    "bitrate": "128k",
+    "target_lufs": -13.0
+  },
+  "sfx_gta_rpg_fire.mp3": {
+    "sources": [
+      {
+        "file": "exhaust_pop.mp3",
+        "url": "local://public/audio/exhaust_pop.mp3",
+        "license": "CC0-1.0",
+        "credit": "Freesound #797835 RPG-7 launch-tube ignition"
+      },
+      {
+        "file": "sfx_hydrant_water.mp3",
+        "url": "local://public/audio/sfx_hydrant_water.mp3",
+        "license": "CC0-1.0",
+        "credit": "Freesound #754321 pressurized jet motor whoosh layer"
+      },
+      {
+        "file": "physical_rpg7_ignition",
+        "url": "local://scripts/build_audio_assets.py",
+        "license": "MIT",
+        "credit": "Tube resonance thump + turbulent rocket exhaust + canyon IR"
+      }
+    ],
+    "loop": false,
+    "channels": 1,
+    "bitrate": "128k",
+    "target_lufs": -13.2
+  },
+  "sfx_gta_rpg_boom.mp3": {
+    "sources": [
+      {
+        "file": "sfx_crash_heavy.mp3",
+        "url": "local://public/audio/sfx_crash_heavy.mp3",
+        "license": "CC0-1.0",
+        "credit": "Freesound #592388 explosive impact & cascading concrete debris"
+      },
+      {
+        "file": "sfx_glass_shatter.mp3",
+        "url": "local://public/audio/sfx_glass_shatter.mp3",
+        "license": "CC0-1.0",
+        "credit": "Freesound #861044 blown-out glass shrapnel rain"
+      },
+      {
+        "file": "sfx_metal_clatter.mp3",
+        "url": "local://public/audio/sfx_metal_clatter.mp3",
+        "license": "CC0-1.0",
+        "credit": "Freesound #873900 tumbling steel & voxel rubble crash"
+      },
+      {
+        "file": "physical_rpg7_detonation",
+        "url": "local://scripts/build_audio_assets.py",
+        "license": "MIT",
+        "credit": "Seismic sub-bass shockwave + fireball roar + Manhattan skyscraper canyon IR"
+      }
+    ],
+    "loop": false,
+    "channels": 1,
+    "bitrate": "128k",
+    "target_lufs": -12.8
+  },
+  "sfx_gta_hit_impact.mp3": {
+    "sources": [
+      {
+        "file": "sfx_ped_launch.mp3",
+        "url": "local://public/audio/sfx_ped_launch.mp3",
+        "license": "CC0-1.0",
+        "credit": "Freesound #344402 real body impact transient"
+      },
+      {
+        "file": "physical_combat_hit",
+        "url": "local://scripts/build_audio_assets.py",
+        "license": "MIT",
+        "credit": "Punchy low-end hit thud + warm mid-band confirmation snap"
+      }
+    ],
+    "loop": false,
+    "channels": 1,
+    "bitrate": "128k",
+    "target_lufs": -13.2
+  },
+  "bgm_day_roam.mp3": {
+    "sources": [
+      {
+        "file": "Golden Hour Cruise.mp3",
+        "url": "local://C:\\Users\\yyx\\Downloads\\Golden Hour Cruise.mp3",
+        "license": "User-provided Google Flow Music (Lyria 4)",
+        "credit": "Google Flow Music (Lyria 4) \u2014 Golden Hour Cruise (full 3:41, 1.2s loop-friendly fades, -16 LUFS, cover art stripped)"
+      }
+    ],
+    "loop": true,
+    "channels": 2,
+    "bitrate": "128k",
+    "target_lufs": -16.0,
+    "qa": {
+      "durSec": 221.547,
+      "peak": 0.8654,
+      "rms": 0.1926,
+      "lufs": -16.53,
+      "harshRatio": 0.0052,
+      "loopMaxStep": 0.0
+    }
+  },
+  "bgm_midnight_rain.mp3": {
+    "sources": [
+      {
+        "file": "Midnight Rain.mp3",
+        "url": "local://C:\\Users\\yyx\\Downloads\\Midnight Rain.mp3",
+        "license": "User-provided Google Flow Music (Lyria 4)",
+        "credit": "Google Flow Music (Lyria 4) \u2014 Midnight Rain (full 3:19, 1.2s loop-friendly fades, -16 LUFS, cover art stripped)"
+      }
+    ],
+    "loop": true,
+    "channels": 2,
+    "bitrate": "128k",
+    "target_lufs": -16.0,
+    "qa": {
+      "durSec": 199.488,
+      "peak": 0.8438,
+      "rms": 0.2141,
+      "lufs": -16.54,
+      "harshRatio": 0.0002,
+      "loopMaxStep": 0.0
+    }
+  },
+  "sfx_crate_open.mp3": {
+    "sources": [
+      {
+        "file": "Radiant Unlock.mp3",
+        "url": "local://C:\\Users\\yyx\\Downloads\\Radiant Unlock.mp3",
+        "license": "User-provided Google Flow Music (Lyria 4)",
+        "credit": "Google Flow Music (Lyria 4) \u2014 Radiant Unlock highlight cut (2.05-3.60s shimmer chime build skipping 1.62s dead silence + 0.22s qsin acrossfade -> 10.35-13.25s brass/bell peak + 0.55s fade-out)"
+      }
+    ],
+    "loop": false,
+    "channels": 2,
+    "bitrate": "128k",
+    "target_lufs": -13.5,
+    "qa": {
+      "durSec": 4.23,
+      "peak": 0.858,
+      "rms": 0.2295,
+      "lufs": -14.49,
+      "harshRatio": 0.0181,
+      "loopMaxStep": null
+    }
+  },
+  "sfx_ped_smack.mp3": {
+    "sources": [
+      {
+        "file": "sfx_ped_launch.mp3",
+        "url": "local://public/audio/sfx_ped_launch.mp3",
+        "license": "CC0-1.0",
+        "credit": "Freesound #344402 real body wall impact thud transient"
+      },
+      {
+        "file": "exhaust_pop.mp3",
+        "url": "local://public/audio/exhaust_pop.mp3",
+        "license": "CC0-1.0",
+        "credit": "Freesound #797835 crisp transient acoustic snap (pa/thwack layer)"
+      },
+      {
+        "file": "sfx_crash_heavy.mp3",
+        "url": "local://public/audio/sfx_crash_heavy.mp3",
+        "license": "CC0-1.0",
+        "credit": "Freesound #592388 tight low-mid kinetic thump layer"
+      }
+    ],
+    "loop": false,
+    "channels": 2,
+    "bitrate": "128k",
+    "target_lufs": -13.2,
+    "qa": {
+      "durSec": 0.341,
+      "peak": 0.8334,
+      "rms": 0.2403,
+      "lufs": -14.42,
+      "harshRatio": 0.0003,
+      "loopMaxStep": null
+    }
+  },
+  "sfx_kill_confirm.mp3": {
+    "sources": [
+      {
+        "file": "sfx_metal_clatter.mp3",
+        "url": "local://public/audio/sfx_metal_clatter.mp3",
+        "license": "CC0-1.0",
+        "credit": "Freesound #873900 crisp tactile metallic click transient"
+      },
+      {
+        "file": "crate_chest_878615.mp3",
+        "url": "https://cdn.freesound.org/previews/878/878615_19512113-hq.mp3",
+        "license": "CC0-1.0",
+        "credit": "Freesound #878615 Qvantor (CC0 bell chime core tuned G5->C6 golden double-ding)"
+      },
+      {
+        "file": "Radiant Unlock.mp3",
+        "url": "local://C:\\Users\\yyx\\Downloads\\Radiant Unlock.mp3",
+        "license": "User-provided Google Flow Music (Lyria 4)",
+        "credit": "Subtle chime shimmer overtone (3.50-3.78s)"
+      }
+    ],
+    "loop": false,
+    "channels": 2,
+    "bitrate": "128k",
+    "target_lufs": -13.5,
+    "qa": {
+      "durSec": 0.42,
+      "peak": 0.772,
+      "rms": 0.2001,
+      "lufs": -14.04,
+      "harshRatio": 0.0039,
+      "loopMaxStep": null
+    }
+  },
+  "sfx_crate_tick.mp3": {
+    "sources": [
+      {
+        "file": "sfx_metal_clatter.mp3",
+        "url": "local://public/audio/sfx_metal_clatter.mp3",
+        "license": "CC0-1.0",
+        "credit": "Freesound #873900 crisp mechanical ratchet click transient"
+      },
+      {
+        "file": "exhaust_pop.mp3",
+        "url": "local://public/audio/exhaust_pop.mp3",
+        "license": "CC0-1.0",
+        "credit": "Freesound #797835 dry wooden/plastic detent snap layer"
+      },
+      {
+        "file": "sfx_crash_heavy.mp3",
+        "url": "local://public/audio/sfx_crash_heavy.mp3",
+        "license": "CC0-1.0",
+        "credit": "Freesound #592388 solid housing tick body layer"
+      }
+    ],
+    "loop": false,
+    "channels": 1,
+    "bitrate": "128k",
+    "target_lufs": -14.5,
+    "qa": {
+      "durSec": 0.055,
+      "peak": 0.687,
+      "rms": 0.1561,
+      "lufs": -16.17,
+      "harshRatio": 0.0,
+      "loopMaxStep": null
+    }
+  }
+}
