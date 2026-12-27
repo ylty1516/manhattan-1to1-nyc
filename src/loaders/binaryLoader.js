@@ -121,6 +121,11 @@ export async function loadBinaryGeometry(url, precomputedBbox = null, options = 
   if (releaseCpu) {
     geo.userData.releaseCpuAfterUpload = true;
     geo.userData.cpuPositionReleased = true;
+  } else if (geo.attributes.position) {
+    geo.userData.gpuUploaded = false;
+    geo.attributes.position.onUpload(() => {
+      geo.userData.gpuUploaded = true;
+    });
   }
   return geo;
 }
@@ -142,6 +147,18 @@ export function disableRaycastIfReleased(mesh) {
  */
 export function releaseGeometryCpuArrays(geo) {
   if (!geo || !geo.attributes) return 0;
+  // Never null CPU typed arrays before Three.js uploads the VBO (e.g., aerial-hidden sidewalksGeo)!
+  if (geo.userData && geo.userData.gpuUploaded === false) {
+    for (const key of Object.keys(geo.attributes)) {
+      const attr = geo.attributes[key];
+      if (attr && attr.array) {
+        attachCpuRelease(attr);
+      }
+    }
+    geo.userData.releaseCpuAfterUpload = true;
+    geo.userData.cpuPositionReleased = true;
+    return 0;
+  }
   let freed = 0;
   for (const key of Object.keys(geo.attributes)) {
     const attr = geo.attributes[key];

@@ -41,7 +41,8 @@ const BLDG_SHADOW_FADE_PARS = THREE.ShaderChunk.shadowmap_pars_fragment.replace(
   return mix( 1.0, shadow, shadowIntensity );`
 );
 
-export function createCityBuildingMaterial() {
+export function createCityBuildingMaterial(options = {}) {
+  const enableDestruction = options?.enableDestruction !== false;
   const archDetail = getArchitecturalDetailTextures();
 
   const uniforms = {
@@ -58,8 +59,8 @@ export function createCityBuildingMaterial() {
     uArchAlbedoRoughArray: { value: archDetail.albedoRoughArray },
     uArchNormalAOArray: { value: archDetail.normalAoArray },
     uDamageCount: { value: 0 },
-    uDamageSpheres: { value: Array.from({ length: 24 }, () => new THREE.Vector4(0, -9999, 0, 0)) },
-    uDamageMeta: { value: Array.from({ length: 24 }, () => new THREE.Vector4(0, 0, 0, 0)) },
+    uDamageSpheres: { value: Array.from({ length: 8 }, () => new THREE.Vector4(0, -9999, 0, 0)) },
+    uDamageMeta: { value: Array.from({ length: 8 }, () => new THREE.Vector4(0, 0, 0, 0)) },
     uCollapseCount: { value: 0 },
     uCollapseCenterHalf: { value: Array.from({ length: 8 }, () => new THREE.Vector4(0, 0, 0, 0)) },
     uCollapseRotY: { value: Array.from({ length: 8 }, () => new THREE.Vector4(1, 0, 0, 10)) },
@@ -68,14 +69,23 @@ export function createCityBuildingMaterial() {
     uCollapseCut: { value: Array.from({ length: 8 }, () => new THREE.Vector4(0, 0, 0, 0)) },
   };
 
-  return buildCityBuildingMaterialWithUniforms(uniforms);
+  return buildCityBuildingMaterialWithUniforms(uniforms, enableDestruction);
+}
+
+/**
+ * Create a lazy destructible building material sharing the EXACT same uniform references
+ * as `sourceBuildingMat` (sky, sun, weather, shadows, craters, and collapse slots stay 100% synced).
+ */
+export function createDestructibleBuildingMaterial(sourceBuildingMat) {
+  const uniforms = sourceBuildingMat && sourceBuildingMat.userData && sourceBuildingMat.userData.uniforms;
+  if (!uniforms) return createCityBuildingMaterial({ enableDestruction: true });
+  return buildCityBuildingMaterialWithUniforms(uniforms, true);
 }
 
 /**
  * Create a uniform-linked clone of `buildingMat` for pooled falling upper-tower sections.
  * Reuses the EXACT live environment/sky/sun/weather/shadow/DataArrayTexture uniform refs and the
- * EXACT same cached WebGLProgram (`nyc-city-building-pbr-v15`, 0 extra shader compiles!) while locking
- * `uCollapseCount = 0` and `uDamageCount = 0` so the falling upper slice never clips or double-tilts itself!
+ * EXACT same cached clean zero-discard WebGLProgram (`nyc-city-building-pbr-v17-clean`, 0 extra compiles!).
  */
 export function createFallingSectionBuildingMaterial(sourceBuildingMat = null) {
   const srcU = sourceBuildingMat && sourceBuildingMat.userData && sourceBuildingMat.userData.uniforms;
@@ -95,8 +105,8 @@ export function createFallingSectionBuildingMaterial(sourceBuildingMat = null) {
     uArchAlbedoRoughArray: srcU ? srcU.uArchAlbedoRoughArray : { value: archDetail.albedoRoughArray },
     uArchNormalAOArray: srcU ? srcU.uArchNormalAOArray : { value: archDetail.normalAoArray },
     uDamageCount: { value: 0 },
-    uDamageSpheres: { value: Array.from({ length: 24 }, () => new THREE.Vector4(0, -9999, 0, 0)) },
-    uDamageMeta: { value: Array.from({ length: 24 }, () => new THREE.Vector4(0, 0, 0, 0)) },
+    uDamageSpheres: { value: Array.from({ length: 8 }, () => new THREE.Vector4(0, -9999, 0, 0)) },
+    uDamageMeta: { value: Array.from({ length: 8 }, () => new THREE.Vector4(0, 0, 0, 0)) },
     uCollapseCount: { value: 0 },
     uCollapseCenterHalf: { value: Array.from({ length: 8 }, () => new THREE.Vector4(0, 0, 0, 0)) },
     uCollapseRotY: { value: Array.from({ length: 8 }, () => new THREE.Vector4(1, 0, 0, 10)) },
@@ -105,10 +115,10 @@ export function createFallingSectionBuildingMaterial(sourceBuildingMat = null) {
     uCollapseCut: { value: Array.from({ length: 8 }, () => new THREE.Vector4(0, 0, 0, 0)) },
   };
 
-  return buildCityBuildingMaterialWithUniforms(uniforms);
+  return buildCityBuildingMaterialWithUniforms(uniforms, false);
 }
 
-function buildCityBuildingMaterialWithUniforms(uniforms) {
+function buildCityBuildingMaterialWithUniforms(uniforms, enableDestruction = true) {
   const mat = new THREE.MeshStandardMaterial({
     vertexColors: true,
     roughness: 0.85,
@@ -117,7 +127,8 @@ function buildCityBuildingMaterialWithUniforms(uniforms) {
     side: THREE.FrontSide,
   });
 
-  mat.customProgramCacheKey = () => "nyc-city-building-pbr-v15";
+  mat.customProgramCacheKey = () =>
+    enableDestruction ? "nyc-city-building-pbr-v17-dmg" : "nyc-city-building-pbr-v17-clean";
 
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uNightFactor = uniforms.uNightFactor;
@@ -132,20 +143,20 @@ function buildCityBuildingMaterialWithUniforms(uniforms) {
     shader.uniforms.uShadowFadeRadius = uniforms.uShadowFadeRadius;
     shader.uniforms.uArchAlbedoRoughArray = uniforms.uArchAlbedoRoughArray;
     shader.uniforms.uArchNormalAOArray = uniforms.uArchNormalAOArray;
-    shader.uniforms.uDamageCount = uniforms.uDamageCount;
-    shader.uniforms.uDamageSpheres = uniforms.uDamageSpheres;
-    shader.uniforms.uDamageMeta = uniforms.uDamageMeta;
-    shader.uniforms.uCollapseCount = uniforms.uCollapseCount;
-    shader.uniforms.uCollapseCenterHalf = uniforms.uCollapseCenterHalf;
-    shader.uniforms.uCollapseRotY = uniforms.uCollapseRotY;
-    shader.uniforms.uCollapseProg = uniforms.uCollapseProg;
-    shader.uniforms.uCollapseTilt = uniforms.uCollapseTilt;
-    shader.uniforms.uCollapseCut = uniforms.uCollapseCut;
+    if (enableDestruction) {
+      shader.uniforms.uDamageCount = uniforms.uDamageCount;
+      shader.uniforms.uDamageSpheres = uniforms.uDamageSpheres;
+      shader.uniforms.uDamageMeta = uniforms.uDamageMeta;
+      shader.uniforms.uCollapseCount = uniforms.uCollapseCount;
+      shader.uniforms.uCollapseCenterHalf = uniforms.uCollapseCenterHalf;
+      shader.uniforms.uCollapseRotY = uniforms.uCollapseRotY;
+      shader.uniforms.uCollapseProg = uniforms.uCollapseProg;
+      shader.uniforms.uCollapseTilt = uniforms.uCollapseTilt;
+      shader.uniforms.uCollapseCut = uniforms.uCollapseCut;
+    }
 
-    shader.vertexShader = shader.vertexShader
-      .replace(
-        "#include <common>",
-        `#include <common>
+    const vertCommonDecls = enableDestruction
+      ? `#include <common>
         attribute vec4 aMeta;
         uniform int uCollapseCount;
         uniform vec4 uCollapseCenterHalf[8];
@@ -157,10 +168,15 @@ function buildCityBuildingMaterialWithUniforms(uniforms) {
         varying vec3 vWorldPos;
         varying vec3 vWorldNrm;
         varying vec3 vPreTiltPos;`
-      )
-      .replace(
-        "#include <begin_vertex>",
-        `#include <begin_vertex>
+      : `#include <common>
+        attribute vec4 aMeta;
+        varying vec4 vMeta;
+        varying vec2 vMetricUv;
+        varying vec3 vWorldPos;
+        varying vec3 vWorldNrm;`;
+
+    const vertBeginBody = enableDestruction
+      ? `#include <begin_vertex>
         vMeta = aMeta;
         vMetricUv = uv;
         vec3 nycWp0 = (modelMatrix * vec4(transformed, 1.0)).xyz;
@@ -253,7 +269,254 @@ function buildCityBuildingMaterialWithUniforms(uniforms) {
 
         vWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;
         vWorldNrm = normalize(mat3(modelMatrix) * objectNormal);`
-      );
+      : `#include <begin_vertex>
+        vMeta = aMeta;
+        vMetricUv = uv;
+        vWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;
+        vWorldNrm = normalize(mat3(modelMatrix) * objectNormal);`;
+
+    const fragDamageDecls = enableDestruction
+      ? `        uniform int uDamageCount;
+        uniform vec4 uDamageSpheres[8];
+        uniform vec4 uDamageMeta[8];
+        uniform int uCollapseCount;
+        uniform vec4 uCollapseCenterHalf[8];
+        uniform vec4 uCollapseRotY[8];
+        uniform vec4 uCollapseProg[8];
+        uniform vec4 uCollapseCut[8];
+        varying vec3 vPreTiltPos;`
+      : "";
+
+    const fragCrackHelper = enableDestruction
+      ? `        // Crisp piecewise-linear angular masonry fracture crack along an irregular ray (zero wavy loops, zero inverse trig!)
+        float nycEvalAngularCrack(vec2 rel2, float angle, float reach, float rad, float seed, out float bevelSign) {
+          float c = cos(angle);
+          float s = sin(angle);
+          float along = rel2.x * c + rel2.y * s;
+          float perp = -rel2.x * s + rel2.y * c;
+          if (along < rad * 0.46 || along > reach) {
+            bevelSign = 0.0;
+            return 0.0;
+          }
+          float segCoord = along * 0.94;
+          float segI = floor(segCoord);
+          float segF = fract(segCoord);
+          float k0 = (nycHashInt(vec2(segI, seed)) - 0.5) * 0.52;
+          float k1 = (nycHashInt(vec2(segI + 1.0, seed)) - 0.5) * 0.52;
+          float dPerp = perp - mix(k0, k1, segF);
+          float tSpan = clamp((along - rad * 0.52) / max(reach - rad * 0.52, 0.5), 0.0, 1.0);
+          float halfW = mix(0.062, 0.011, tSpan);
+          float distP = abs(dPerp);
+          float mask = (1.0 - smoothstep(halfW * 0.28, halfW, distP))
+                     * smoothstep(rad * 0.46, rad * 0.58, along)
+                     * (1.0 - smoothstep(reach * 0.85, reach, along));
+          bevelSign = (dPerp >= 0.0 ? 1.0 : -1.0) * (1.0 - smoothstep(halfW * 0.55, halfW * 2.3, distP)) * (1.0 - tSpan * 0.65);
+          return mask;
+        }`
+      : "";
+
+    const fragCollapseCutBlock = enableDestruction
+      ? `        // FAST-PATH MULTI-HEIGHT SECTIONAL FRACTURE CLIP (uCollapseCut[8], ZERO ALU when uCollapseCount == 0!)
+        // Evaluated on exact pre-tilt world coordinates (vPreTiltPos) AFTER unconditional dFdx/dFdy so
+        // standing lower bases keep 100% crisp PBR textures & Stage-2 base tilts carry the jagged cut rigidly!
+        float nycCutRimMask = 0.0;
+        float nycCutRimSeed = 0.0;
+        if (uCollapseCount > 0) {
+          for (int ci = 0; ci < 8; ci++) {
+            if (ci >= uCollapseCount) break;
+            vec4 cCut = uCollapseCut[ci];
+            if (cCut.w < 0.5) continue;
+            vec4 cCH = uCollapseCenterHalf[ci];
+            vec4 cRY = uCollapseRotY[ci];
+            vec4 cProg = uCollapseProg[ci];
+            float cdx = vPreTiltPos.x - cCH.x;
+            float cdz = vPreTiltPos.z - cCH.y;
+            float clx = cdx * cRY.x + cdz * cRY.y;
+            float clz = -cdx * cRY.y + cdz * cRY.x;
+            if (abs(clx) <= cCH.z + 0.35 && abs(clz) <= cCH.w + 0.35 && vPreTiltPos.y >= cRY.z - 3.0 && vPreTiltPos.y <= cRY.w + 6.0) {
+              float expectedHNorm = clamp((cRY.w - cRY.z) / 550.0, 0.0, 1.0);
+              if (cProg.z >= 0.0 && (abs(vMeta.z - cProg.z) >= 0.008 || abs(vMeta.y - expectedHNorm) >= 0.018)) {
+                continue;
+              }
+              float jagN = nycSmoothNoise(vPreTiltPos.xz * 0.42 + vec2(cCut.z * 13.7, cCut.z * 29.3)) * 0.65
+                         + nycSmoothNoise(vPreTiltPos.xz * 1.35 + vec2(cCut.z * 7.1, cCut.z * 19.9)) * 0.35;
+              float jagCutY = cCut.x + (jagN - 0.16) * cCut.y;
+              if (vPreTiltPos.y > jagCutY) {
+                discard;
+              }
+              float cutDist = jagCutY - vPreTiltPos.y;
+              if (cutDist < 0.45) {
+                nycCutRimMask = max(nycCutRimMask, 1.0 - smoothstep(0.05, 0.45, cutDist));
+                nycCutRimSeed = cCut.z;
+              }
+              break;
+            }
+          }
+        }`
+      : "";
+
+    const fragDamageEvalBlock = enableDestruction
+      ? `        // FAST-PATH REAL-TIME GPU CLEAN SHELL-BLAST CRATERS (ZERO ALU when uDamageCount == 0!)
+        // Pure clean shell-impact blast craters directly on original 8-layer PBR facade:
+        //   - ZERO discard sky holes, ZERO stuffed interior boxes, ZERO rebar rods, ZERO puffy donut rims!
+        //   - normR < craterCut (<= 0.50): pitch-dark matte fractured concrete recess (0.06..0.15, roughness 0.96)
+        //   - Crisp quadrant-folded 8-ray angular radial cracks (2 taps, zero nested loop!)
+        if (uDamageCount > 0) {
+          float dCoreMax = 0.0;
+          float dLipMax = 0.0;
+          float dSootMax = 0.0;
+          float dCrackMax = 0.0;
+          float dGlassShatMax = 0.0;
+          vec3 dEmberAcc = vec3(0.0);
+          vec2 dNrmAcc = vec2(0.0);
+          float dCoreTone = 0.085;
+
+          vec3 N_dmg = normalize(vWorldNrm);
+          bool dmgWall = (vMeta.w <= 0.5) && (abs(N_dmg.y) < 0.94);
+          vec3 upRefDmg = dmgWall ? vec3(0.0, 1.0, 0.0) : vec3(0.0, 0.0, 1.0);
+          vec3 T_dmg = normalize(cross(upRefDmg, N_dmg));
+          vec3 B_dmg = cross(N_dmg, T_dmg);
+
+          for (int di = 0; di < 8; di++) {
+            if (di >= uDamageCount) break;
+            vec4 sph = uDamageSpheres[di];
+            float rad = sph.w;
+            if (rad <= 0.01) continue;
+            vec3 toP = vWorldPos - sph.xyz;
+            float outerR = rad * 1.58;
+            float d2 = dot(toP, toP);
+            if (d2 >= outerR * outerR) continue;
+
+            float dist = sqrt(d2);
+            vec4 dm = uDamageMeta[di];
+            float dInt = clamp(dm.x, 0.12, 1.50);
+            float dSeed = dm.y;
+            float dEmber = clamp(dm.z, 0.0, 2.0);
+
+            float effRad = rad * mix(0.86, 1.08, clamp(dInt, 0.0, 1.0));
+            float invRad = 1.0 / max(effRad, 0.35);
+            vec2 rel2 = vec2(dot(toP, T_dmg), dot(toP, B_dmg));
+
+            // Multi-octave crisp fractured-masonry silhouette (bounded +/-0.14 -> sharp angular edge, 0% flicker!)
+            vec2 nP = rel2 * (2.65 * invRad) + vec2(dSeed * 17.3, dSeed * 31.7);
+            float n1 = nycSmoothNoise(nP);
+            float n2 = nycSmoothNoise(nP * 2.95 + vec2(9.1, 4.3));
+            float n3 = nycSmoothNoise(rel2 * max(3.6, 7.6 * invRad) + vec2(dSeed * 5.7, dSeed * 13.1));
+            float rockyRidge = 1.0 - abs(n2 * 2.0 - 1.0);
+            float jagEdge = (n1 - 0.5) * 0.12 + (n2 - 0.5) * 0.075 + (rockyRidge - 0.5) * 0.05 + (n3 - 0.5) * 0.04;
+            float normR = (dist * invRad) + jagEdge;
+
+            // Crisp dark depth-shaded shell blast crater strictly within normR < 0.50!
+            float craterCut = clamp(0.18 + clamp(dInt, 0.0, 1.2) * 0.27, 0.18, 0.50);
+            float coreM = 1.0 - smoothstep(craterCut - 0.048, craterCut + 0.012, normR);
+
+            // Inner fractured concrete depth shading (pitch-dark center 0.06 -> gritty recessed concrete 0.15)
+            float depthBowl = clamp(normR / max(craterCut, 0.12), 0.0, 1.0);
+            float innerGrit = clamp(0.28 + 0.72 * n3 - 0.28 * rockyRidge, 0.05, 1.0);
+            float coreTone = mix(0.062, 0.148, clamp(depthBowl * 0.62 + innerGrit * 0.38, 0.0, 1.0));
+
+            // Razor-thin chipped dark edge lip (ZERO puffy beige donut!)
+            float lipOut = craterCut + 0.055 + 0.035 * n3;
+            float lipM = smoothstep(craterCut - 0.010, craterCut + 0.015, normR)
+                       * (1.0 - smoothstep(lipOut - 0.025, lipOut + 0.015, normR));
+
+            // Quadrant-Folded 2-Tap 8-Ray Angular Crack (zero nested loop, zero atan!)
+            float crkM = 0.0;
+            vec2 crkNrm = vec2(0.0);
+            float crkStart = max(0.14, craterCut * 0.82);
+            if (normR > crkStart && dist < effRad * 1.46) {
+              float crkRad = effRad * max(craterCut / 0.50, 0.50);
+              vec2 qSign = vec2(rel2.x >= 0.0 ? 1.0 : -1.0, rel2.y >= 0.0 ? 1.0 : -1.0);
+              float qId = (qSign.x > 0.0 ? 0.0 : 1.0) + (qSign.y > 0.0 ? 0.0 : 2.0);
+              vec2 qRel = abs(rel2);
+              float aQ0 = 0.22 + 0.44 * nycHashInt(vec2(dSeed * 19.0 + qId, 3.0));
+              float aQ1 = 0.90 + 0.46 * nycHashInt(vec2(dSeed * 29.0 + qId, 7.0));
+              float rQ0 = effRad * (1.16 + 0.28 * nycHashInt(vec2(dSeed * 37.0 + qId, 11.0)));
+              float rQ1 = effRad * (1.12 + 0.30 * nycHashInt(vec2(dSeed * 43.0 + qId, 13.0)));
+              float bsC;
+              float cm0 = nycEvalAngularCrack(qRel, aQ0, rQ0, crkRad, dSeed * 31.0 + qId * 2.0 + 1.0, bsC);
+              crkM = max(crkM, cm0);
+              crkNrm += vec2(-sin(aQ0) * qSign.x, cos(aQ0) * qSign.y) * bsC;
+              float cm1 = nycEvalAngularCrack(qRel, aQ1, rQ1, crkRad, dSeed * 31.0 + qId * 2.0 + 2.0, bsC);
+              crkM = max(crkM, cm1);
+              crkNrm += vec2(-sin(aQ1) * qSign.x, cos(aQ1) * qSign.y) * bsC;
+            }
+
+            // Subtle charred blast soot blending seamlessly into 100% clean original PBR facade
+            float plumeLift = (dmgWall && toP.y > 0.0) ? (clamp(toP.y * invRad * 0.30, 0.0, 0.24) * (1.0 - smoothstep(0.20, 0.95, abs(rel2.x) * invRad))) : 0.0;
+            float sootM = clamp((1.0 - smoothstep(craterCut, 1.24, normR)) * (0.36 + 0.42 * n1) + plumeLift * (0.40 + 0.40 * n1), 0.0, 1.0) * clamp(dInt, 0.28, 1.0);
+
+            // Shattered adjacent glass panes in immediate fracture halo
+            float gShat = (1.0 - smoothstep(craterCut, 1.24, normR)) * nycWinMask * (1.0 - coreM);
+
+            // Fast ~1.8s subtle inner hot-ash ember ONLY on explosive RPG/C4 blasts (0.0 on ram/shotgun/rifle/pistol)
+            if (dEmber > 0.005) {
+              float hotFissure = smoothstep(0.58, 0.92, rockyRidge * 0.55 + n3 * 0.45);
+              float innerAsh = coreM * (0.45 + 0.55 * smoothstep(craterCut * 0.45, craterCut, normR));
+              float innerCrack = crkM * (1.0 - smoothstep(craterCut, craterCut + 0.22, normR));
+              float embMask = clamp(innerAsh * 0.72 + innerCrack * 0.78, 0.0, 1.0) * hotFissure;
+              dEmberAcc += vec3(1.65, 0.42, 0.06) * (embMask * dEmber);
+            }
+
+            vec2 dir2 = rel2 / max(length(rel2), 0.02);
+            if (coreM > dCoreMax) {
+              dCoreMax = coreM;
+              dCoreTone = coreTone;
+            }
+            dLipMax = max(dLipMax, lipM);
+            dSootMax = max(dSootMax, sootM);
+            dCrackMax = max(dCrackMax, crkM);
+            dGlassShatMax = max(dGlassShatMax, gShat);
+            // Concave shell crater depth-bowl slope + crisp fractured rock micro-facets + angular crack bevels
+            dNrmAcc += -dir2 * (coreM * depthBowl * 0.34) + dir2 * (lipM * 0.18) + vec2(n3 - 0.5, rockyRidge - 0.5) * ((coreM + lipM) * 0.52) + crkNrm * 0.52;
+          }
+
+          if (dSootMax > 0.002 || dCoreMax > 0.002 || dLipMax > 0.002 || dCrackMax > 0.002) {
+            // Subtle dark blast soot & crisp angular cracks over original 8-layer PBR facade
+            diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 0.30 + vec3(0.015, 0.014, 0.015), dSootMax * 0.62);
+            diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.018, 0.017, 0.019), dCrackMax * 0.90);
+            if (dGlassShatMax > 0.01) {
+              vec3 frostedPane = mix(diffuseColor.rgb * 0.34, vec3(0.40, 0.46, 0.52), clamp(dCrackMax * 0.85 + 0.06, 0.0, 0.76));
+              diffuseColor.rgb = mix(diffuseColor.rgb, frostedPane, dGlassShatMax * 0.72);
+              nycFinalRough = mix(nycFinalRough, 0.72, dGlassShatMax * 0.82);
+              nycFinalMetal = mix(nycFinalMetal, 0.06, dGlassShatMax * 0.78);
+              nycSolarGlint *= (1.0 - dGlassShatMax * 0.90);
+              nycEmissive *= (1.0 - dGlassShatMax * 0.75);
+            }
+            // Razor-thin dark chipped concrete edge lip (zero puffy beige donut!)
+            vec3 chipLip = vec3(0.155, 0.150, 0.145) * mix(0.75, 1.0, 1.0 - dSootMax * 0.45);
+            diffuseColor.rgb = mix(diffuseColor.rgb, chipLip, dLipMax * 0.78);
+            // Pitch-dark matte fractured concrete shell-blast recess (0.06..0.15, roughness 0.96)
+            vec3 craterCol = vec3(dCoreTone, dCoreTone * 0.985, dCoreTone * 0.965);
+            diffuseColor.rgb = mix(diffuseColor.rgb, craterCol, dCoreMax);
+
+            float oblitMask = clamp(dCoreMax + dLipMax * 0.72, 0.0, 1.0);
+            nycFinalRough = mix(nycFinalRough, 0.96, clamp(oblitMask + dSootMax * 0.38 + dCrackMax * 0.55, 0.0, 1.0));
+            nycFinalMetal = mix(nycFinalMetal, 0.01, oblitMask);
+            nycSolarGlint *= (1.0 - clamp(dCoreMax * 1.4 + dLipMax * 0.85, 0.0, 1.0));
+            nycEmissive *= (1.0 - clamp(dCoreMax * 1.4 + dLipMax * 0.85, 0.0, 1.0));
+            nycEmissive += dEmberAcc;
+            nycNormalDelta = nycNormalDelta * (1.0 - oblitMask) + clamp(dNrmAcc, vec2(-0.68), vec2(0.68));
+          }
+        }
+
+        // Apply crisp broken concrete/dusty rubble rim tint (#86837d) within 0.45m below jagged shear edge
+        if (nycCutRimMask > 0.005) {
+          float rimG = nycSmoothNoise(vPreTiltPos.xz * 2.6 + vec2(vPreTiltPos.y * 2.3, nycCutRimSeed * 11.3));
+          // Linear sRGB #86837d ~= vec3(0.238, 0.227, 0.205) modulated with coarse fractured concrete aggregate
+          vec3 brokenEdgeCol = mix(vec3(0.172, 0.165, 0.153), vec3(0.285, 0.273, 0.248), rimG);
+          diffuseColor.rgb = mix(diffuseColor.rgb, brokenEdgeCol, nycCutRimMask * 0.94);
+          nycFinalRough = mix(nycFinalRough, 0.94, nycCutRimMask);
+          nycFinalMetal = mix(nycFinalMetal, 0.01, nycCutRimMask);
+          nycSolarGlint *= (1.0 - nycCutRimMask * 0.96);
+          nycEmissive *= (1.0 - nycCutRimMask * 0.96);
+          nycNormalDelta = mix(nycNormalDelta, vec2((rimG - 0.5) * 0.45, -0.35), nycCutRimMask * 0.75);
+        }`
+      : "";
+
+    shader.vertexShader = shader.vertexShader
+      .replace("#include <common>", vertCommonDecls)
+      .replace("#include <begin_vertex>", vertBeginBody);
 
     shader.fragmentShader = shader.fragmentShader
       .replace(
@@ -271,19 +534,11 @@ function buildCityBuildingMaterialWithUniforms(uniforms) {
         uniform float uShadowFadeRadius;
         uniform highp sampler2DArray uArchAlbedoRoughArray;
         uniform highp sampler2DArray uArchNormalAOArray;
-        uniform int uDamageCount;
-        uniform vec4 uDamageSpheres[24];
-        uniform vec4 uDamageMeta[24];
-        uniform int uCollapseCount;
-        uniform vec4 uCollapseCenterHalf[8];
-        uniform vec4 uCollapseRotY[8];
-        uniform vec4 uCollapseProg[8];
-        uniform vec4 uCollapseCut[8];
+${fragDamageDecls}
         varying vec4 vMeta;
         varying vec2 vMetricUv;
         varying vec3 vWorldPos;
         varying vec3 vWorldNrm;
-        varying vec3 vPreTiltPos;
 
         // Exact integer cell hash (Dave Hoskins hash12) — 100% immune to GPU +/-1 ULP varying jitter!
         float nycHashInt(vec2 id) {
@@ -343,31 +598,7 @@ function buildCityBuildingMaterialWithUniforms(uniforms) {
           return t * t;
         }
 
-        // Crisp piecewise-linear angular masonry fracture crack along an irregular ray (zero wavy loops, zero inverse trig!)
-        float nycEvalAngularCrack(vec2 rel2, float angle, float reach, float rad, float seed, out float bevelSign) {
-          float c = cos(angle);
-          float s = sin(angle);
-          float along = rel2.x * c + rel2.y * s;
-          float perp = -rel2.x * s + rel2.y * c;
-          if (along < rad * 0.46 || along > reach) {
-            bevelSign = 0.0;
-            return 0.0;
-          }
-          float segCoord = along * 0.94;
-          float segI = floor(segCoord);
-          float segF = fract(segCoord);
-          float k0 = (nycHashInt(vec2(segI, seed)) - 0.5) * 0.52;
-          float k1 = (nycHashInt(vec2(segI + 1.0, seed)) - 0.5) * 0.52;
-          float dPerp = perp - mix(k0, k1, segF);
-          float tSpan = clamp((along - rad * 0.52) / max(reach - rad * 0.52, 0.5), 0.0, 1.0);
-          float halfW = mix(0.062, 0.011, tSpan);
-          float distP = abs(dPerp);
-          float mask = (1.0 - smoothstep(halfW * 0.28, halfW, distP))
-                     * smoothstep(rad * 0.46, rad * 0.58, along)
-                     * (1.0 - smoothstep(reach * 0.85, reach, along));
-          bevelSign = (dPerp >= 0.0 ? 1.0 : -1.0) * (1.0 - smoothstep(halfW * 0.55, halfW * 2.3, distP)) * (1.0 - tSpan * 0.65);
-          return mask;
-        }
+${fragCrackHelper}
 
         // Analytical sky + sunlit cloud + urban canyon mirror reflection (envDetail skips 16-hash noise far/night!)
         vec3 nycEvalPaneMirrorEnv(vec3 R, vec3 skyTint, vec3 sunDir, vec3 sunColor, float cloudCover, float nightFactor, float t, float envDetail) {
@@ -417,43 +648,7 @@ function buildCityBuildingMaterialWithUniforms(uniforms) {
         vec2 uvFwRaw = min(abs(dUdxWall) + abs(dUdyWall), vec2(25.0));
         vec2 roofFwRaw = min(abs(dUdxRoof) + abs(dUdyRoof), vec2(25.0));
 
-        // FAST-PATH MULTI-HEIGHT SECTIONAL FRACTURE CLIP (uCollapseCut[8], ZERO ALU when uCollapseCount == 0!)
-        // Evaluated on exact pre-tilt world coordinates (vPreTiltPos) AFTER unconditional dFdx/dFdy so
-        // standing lower bases keep 100% crisp PBR textures & Stage-2 base tilts carry the jagged cut rigidly!
-        float nycCutRimMask = 0.0;
-        float nycCutRimSeed = 0.0;
-        if (uCollapseCount > 0) {
-          for (int ci = 0; ci < 8; ci++) {
-            if (ci >= uCollapseCount) break;
-            vec4 cCut = uCollapseCut[ci];
-            if (cCut.w < 0.5) continue;
-            vec4 cCH = uCollapseCenterHalf[ci];
-            vec4 cRY = uCollapseRotY[ci];
-            vec4 cProg = uCollapseProg[ci];
-            float cdx = vPreTiltPos.x - cCH.x;
-            float cdz = vPreTiltPos.z - cCH.y;
-            float clx = cdx * cRY.x + cdz * cRY.y;
-            float clz = -cdx * cRY.y + cdz * cRY.x;
-            if (abs(clx) <= cCH.z + 0.35 && abs(clz) <= cCH.w + 0.35 && vPreTiltPos.y >= cRY.z - 3.0 && vPreTiltPos.y <= cRY.w + 6.0) {
-              float expectedHNorm = clamp((cRY.w - cRY.z) / 550.0, 0.0, 1.0);
-              if (cProg.z >= 0.0 && (abs(vMeta.z - cProg.z) >= 0.008 || abs(vMeta.y - expectedHNorm) >= 0.018)) {
-                continue;
-              }
-              float jagN = nycSmoothNoise(vPreTiltPos.xz * 0.42 + vec2(cCut.z * 13.7, cCut.z * 29.3)) * 0.65
-                         + nycSmoothNoise(vPreTiltPos.xz * 1.35 + vec2(cCut.z * 7.1, cCut.z * 19.9)) * 0.35;
-              float jagCutY = cCut.x + (jagN - 0.16) * cCut.y;
-              if (vPreTiltPos.y > jagCutY) {
-                discard;
-              }
-              float cutDist = jagCutY - vPreTiltPos.y;
-              if (cutDist < 0.45) {
-                nycCutRimMask = max(nycCutRimMask, 1.0 - smoothstep(0.05, 0.45, cutDist));
-                nycCutRimSeed = cCut.z;
-              }
-              break;
-            }
-          }
-        }
+${fragCollapseCutBlock}
 
         // Exact integer quantization of Uint8 vMeta (eliminates GPU +/-1 ULP jitter)
         int sId = int(clamp(floor(vMeta.x * 15.0 + 0.5), 0.0, 15.0));
@@ -1520,171 +1715,7 @@ function buildCityBuildingMaterialWithUniforms(uniforms) {
           }
         }
 
-        // FAST-PATH REAL-TIME GPU CLEAN SHELL-BLAST CRATERS (ZERO ALU when uDamageCount == 0!)
-        // Pure clean shell-impact blast craters directly on original 8-layer PBR facade:
-        //   - ZERO discard sky holes, ZERO stuffed interior boxes, ZERO rebar rods, ZERO puffy donut rims!
-        //   - normR < craterCut (<= 0.50): pitch-dark matte fractured concrete recess (0.06..0.15, roughness 0.96)
-        //   - Crisp angular radial masonry cracks + subtle dark blast soot blending into 100% clean PBR facade!
-        if (uDamageCount > 0) {
-          float dCoreMax = 0.0;
-          float dLipMax = 0.0;
-          float dSootMax = 0.0;
-          float dCrackMax = 0.0;
-          float dGlassShatMax = 0.0;
-          vec3 dEmberAcc = vec3(0.0);
-          vec2 dNrmAcc = vec2(0.0);
-          float dCoreTone = 0.085;
-
-          vec3 N_dmg = normalize(vWorldNrm);
-          bool dmgWall = (vMeta.w <= 0.5) && (abs(N_dmg.y) < 0.94);
-          vec3 upRefDmg = dmgWall ? vec3(0.0, 1.0, 0.0) : vec3(0.0, 0.0, 1.0);
-          vec3 T_dmg = normalize(cross(upRefDmg, N_dmg));
-          vec3 B_dmg = cross(N_dmg, T_dmg);
-
-          for (int di = 0; di < 24; di++) {
-            if (di >= uDamageCount) break;
-            vec4 sph = uDamageSpheres[di];
-            float rad = sph.w;
-            if (rad <= 0.01) continue;
-            vec3 toP = vWorldPos - sph.xyz;
-            float outerR = rad * 1.58;
-            float d2 = dot(toP, toP);
-            if (d2 >= outerR * outerR) continue;
-
-            float dist = sqrt(d2);
-            vec4 dm = uDamageMeta[di];
-            float dInt = clamp(dm.x, 0.12, 1.50);
-            float dSeed = dm.y;
-            float dEmber = clamp(dm.z, 0.0, 2.0);
-
-            float effRad = rad * mix(0.86, 1.08, clamp(dInt, 0.0, 1.0));
-            float invRad = 1.0 / max(effRad, 0.35);
-            vec2 rel2 = vec2(dot(toP, T_dmg), dot(toP, B_dmg));
-
-            // Multi-octave crisp fractured-masonry silhouette (bounded +/-0.14 -> sharp angular edge, 0% flicker!)
-            vec2 nP = rel2 * (2.65 * invRad) + vec2(dSeed * 17.3, dSeed * 31.7);
-            float n1 = nycSmoothNoise(nP);
-            float n2 = nycSmoothNoise(nP * 2.95 + vec2(9.1, 4.3));
-            float n3 = nycSmoothNoise(rel2 * max(3.6, 7.6 * invRad) + vec2(dSeed * 5.7, dSeed * 13.1));
-            float n4 = nycSmoothNoise(rel2 * max(8.8, 16.5 * invRad) + vec2(dSeed * 19.3, dSeed * 27.7));
-            float rockyRidge = 1.0 - abs(n2 * 2.0 - 1.0);
-            float jagEdge = (n1 - 0.5) * 0.12 + (n2 - 0.5) * 0.075 + (rockyRidge - 0.5) * 0.05 + (n3 - 0.5) * 0.04;
-            float normR = (dist * invRad) + jagEdge;
-
-            // Crisp dark depth-shaded shell blast crater strictly within normR < 0.50!
-            float craterCut = clamp(0.18 + clamp(dInt, 0.0, 1.2) * 0.27, 0.18, 0.50);
-            float coreM = 1.0 - smoothstep(craterCut - 0.048, craterCut + 0.012, normR);
-
-            // Inner fractured concrete depth shading (pitch-dark center 0.06 -> gritty recessed concrete 0.15)
-            float depthBowl = clamp(normR / max(craterCut, 0.12), 0.0, 1.0);
-            float innerGrit = clamp(0.28 + 0.42 * n3 + 0.36 * n4 - 0.28 * rockyRidge, 0.05, 1.0);
-            float coreTone = mix(0.062, 0.148, clamp(depthBowl * 0.62 + innerGrit * 0.38, 0.0, 1.0));
-
-            // Razor-thin chipped dark edge lip (ZERO puffy beige donut!)
-            float lipOut = craterCut + 0.055 + 0.035 * n3;
-            float lipM = smoothstep(craterCut - 0.010, craterCut + 0.015, normR)
-                       * (1.0 - smoothstep(lipOut - 0.025, lipOut + 0.015, normR));
-
-            // Crisp Angular Radial Masonry Fracture Lines (7 primary rays + 2 short forks, ZERO wavy loops!)
-            float crkM = 0.0;
-            vec2 crkNrm = vec2(0.0);
-            float crkStart = max(0.14, craterCut * 0.82);
-            if (normR > crkStart && dist < effRad * 1.50) {
-              float baseAng = dSeed * 6.2831853;
-              float a0 = baseAng + 0.08;
-              float a1 = baseAng + 0.94;
-              float a2 = baseAng + 1.83;
-              float a3 = baseAng + 2.69;
-              float a4 = baseAng + 3.58;
-              float a5 = baseAng + 4.46;
-              float a6 = baseAng + 5.34;
-              float bsC; float cm;
-              float crkRad = effRad * max(craterCut / 0.50, 0.50);
-              cm = nycEvalAngularCrack(rel2, a0, effRad * 1.42, crkRad, dSeed * 31.0 + 1.0, bsC); crkM = max(crkM, cm); crkNrm += vec2(-sin(a0), cos(a0)) * bsC;
-              cm = nycEvalAngularCrack(rel2, a1, effRad * 1.24, crkRad, dSeed * 31.0 + 2.0, bsC); crkM = max(crkM, cm); crkNrm += vec2(-sin(a1), cos(a1)) * bsC;
-              cm = nycEvalAngularCrack(rel2, a2, effRad * 1.46, crkRad, dSeed * 31.0 + 3.0, bsC); crkM = max(crkM, cm); crkNrm += vec2(-sin(a2), cos(a2)) * bsC;
-              cm = nycEvalAngularCrack(rel2, a3, effRad * 1.18, crkRad, dSeed * 31.0 + 4.0, bsC); crkM = max(crkM, cm); crkNrm += vec2(-sin(a3), cos(a3)) * bsC;
-              cm = nycEvalAngularCrack(rel2, a4, effRad * 1.38, crkRad, dSeed * 31.0 + 5.0, bsC); crkM = max(crkM, cm); crkNrm += vec2(-sin(a4), cos(a4)) * bsC;
-              cm = nycEvalAngularCrack(rel2, a5, effRad * 1.26, crkRad, dSeed * 31.0 + 6.0, bsC); crkM = max(crkM, cm); crkNrm += vec2(-sin(a5), cos(a5)) * bsC;
-              cm = nycEvalAngularCrack(rel2, a6, effRad * 1.40, crkRad, dSeed * 31.0 + 7.0, bsC); crkM = max(crkM, cm); crkNrm += vec2(-sin(a6), cos(a6)) * bsC;
-              float fA0 = a0 + 0.44;
-              float fA4 = a4 - 0.46;
-              cm = nycEvalAngularCrack(rel2 - vec2(cos(a0), sin(a0)) * (effRad * 0.34), fA0, effRad * 0.94, crkRad * 0.52, dSeed * 43.0 + 9.0, bsC) * 0.85;
-              crkM = max(crkM, cm); crkNrm += vec2(-sin(fA0), cos(fA0)) * (bsC * 0.72);
-              cm = nycEvalAngularCrack(rel2 - vec2(cos(a4), sin(a4)) * (effRad * 0.32), fA4, effRad * 0.90, crkRad * 0.52, dSeed * 43.0 + 11.0, bsC) * 0.85;
-              crkM = max(crkM, cm); crkNrm += vec2(-sin(fA4), cos(fA4)) * (bsC * 0.72);
-            }
-
-            // Subtle charred blast soot blending seamlessly into 100% clean original PBR facade
-            float plumeLift = (dmgWall && toP.y > 0.0) ? (clamp(toP.y * invRad * 0.30, 0.0, 0.24) * (1.0 - smoothstep(0.20, 0.95, abs(rel2.x) * invRad))) : 0.0;
-            float sootM = clamp((1.0 - smoothstep(craterCut, 1.24, normR)) * (0.36 + 0.42 * n1) + plumeLift * (0.40 + 0.40 * n1), 0.0, 1.0) * clamp(dInt, 0.28, 1.0);
-
-            // Shattered adjacent glass panes in immediate fracture halo
-            float gShat = (1.0 - smoothstep(craterCut, 1.24, normR)) * nycWinMask * (1.0 - coreM);
-
-            // Fast ~1.8s subtle inner hot-ash ember ONLY on explosive RPG/C4 blasts (0.0 on ram/shotgun/rifle/pistol)
-            if (dEmber > 0.005) {
-              float hotFissure = smoothstep(0.58, 0.92, rockyRidge * 0.55 + n4 * 0.45);
-              float innerAsh = coreM * (0.45 + 0.55 * smoothstep(craterCut * 0.45, craterCut, normR));
-              float innerCrack = crkM * (1.0 - smoothstep(craterCut, craterCut + 0.22, normR));
-              float embMask = clamp(innerAsh * 0.72 + innerCrack * 0.78, 0.0, 1.0) * hotFissure;
-              dEmberAcc += vec3(1.65, 0.42, 0.06) * (embMask * dEmber);
-            }
-
-            vec2 dir2 = rel2 / max(length(rel2), 0.02);
-            if (coreM > dCoreMax) {
-              dCoreMax = coreM;
-              dCoreTone = coreTone;
-            }
-            dLipMax = max(dLipMax, lipM);
-            dSootMax = max(dSootMax, sootM);
-            dCrackMax = max(dCrackMax, crkM);
-            dGlassShatMax = max(dGlassShatMax, gShat);
-            // Concave shell crater depth-bowl slope + crisp fractured rock micro-facets + angular crack bevels
-            dNrmAcc += -dir2 * (coreM * depthBowl * 0.34) + dir2 * (lipM * 0.18) + vec2(n3 - 0.5, n4 - 0.5) * ((coreM + lipM) * 0.52) + crkNrm * 0.52;
-          }
-
-          if (dSootMax > 0.002 || dCoreMax > 0.002 || dLipMax > 0.002 || dCrackMax > 0.002) {
-            // Subtle dark blast soot & crisp angular cracks over original 8-layer PBR facade
-            diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 0.30 + vec3(0.015, 0.014, 0.015), dSootMax * 0.62);
-            diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.018, 0.017, 0.019), dCrackMax * 0.90);
-            if (dGlassShatMax > 0.01) {
-              vec3 frostedPane = mix(diffuseColor.rgb * 0.34, vec3(0.40, 0.46, 0.52), clamp(dCrackMax * 0.85 + 0.06, 0.0, 0.76));
-              diffuseColor.rgb = mix(diffuseColor.rgb, frostedPane, dGlassShatMax * 0.72);
-              nycFinalRough = mix(nycFinalRough, 0.72, dGlassShatMax * 0.82);
-              nycFinalMetal = mix(nycFinalMetal, 0.06, dGlassShatMax * 0.78);
-              nycSolarGlint *= (1.0 - dGlassShatMax * 0.90);
-              nycEmissive *= (1.0 - dGlassShatMax * 0.75);
-            }
-            // Razor-thin dark chipped concrete edge lip (zero puffy beige donut!)
-            vec3 chipLip = vec3(0.155, 0.150, 0.145) * mix(0.75, 1.0, 1.0 - dSootMax * 0.45);
-            diffuseColor.rgb = mix(diffuseColor.rgb, chipLip, dLipMax * 0.78);
-            // Pitch-dark matte fractured concrete shell-blast recess (0.06..0.15, roughness 0.96)
-            vec3 craterCol = vec3(dCoreTone, dCoreTone * 0.985, dCoreTone * 0.965);
-            diffuseColor.rgb = mix(diffuseColor.rgb, craterCol, dCoreMax);
-
-            float oblitMask = clamp(dCoreMax + dLipMax * 0.72, 0.0, 1.0);
-            nycFinalRough = mix(nycFinalRough, 0.96, clamp(oblitMask + dSootMax * 0.38 + dCrackMax * 0.55, 0.0, 1.0));
-            nycFinalMetal = mix(nycFinalMetal, 0.01, oblitMask);
-            nycSolarGlint *= (1.0 - clamp(dCoreMax * 1.4 + dLipMax * 0.85, 0.0, 1.0));
-            nycEmissive *= (1.0 - clamp(dCoreMax * 1.4 + dLipMax * 0.85, 0.0, 1.0));
-            nycEmissive += dEmberAcc;
-            nycNormalDelta = nycNormalDelta * (1.0 - oblitMask) + clamp(dNrmAcc, vec2(-0.68), vec2(0.68));
-          }
-        }
-
-        // Apply crisp broken concrete/dusty rubble rim tint (#86837d) within 0.45m below jagged shear edge
-        if (nycCutRimMask > 0.005) {
-          float rimG = nycSmoothNoise(vPreTiltPos.xz * 2.6 + vec2(vPreTiltPos.y * 2.3, nycCutRimSeed * 11.3));
-          // Linear sRGB #86837d ~= vec3(0.238, 0.227, 0.205) modulated with coarse fractured concrete aggregate
-          vec3 brokenEdgeCol = mix(vec3(0.172, 0.165, 0.153), vec3(0.285, 0.273, 0.248), rimG);
-          diffuseColor.rgb = mix(diffuseColor.rgb, brokenEdgeCol, nycCutRimMask * 0.94);
-          nycFinalRough = mix(nycFinalRough, 0.94, nycCutRimMask);
-          nycFinalMetal = mix(nycFinalMetal, 0.01, nycCutRimMask);
-          nycSolarGlint *= (1.0 - nycCutRimMask * 0.96);
-          nycEmissive *= (1.0 - nycCutRimMask * 0.96);
-          nycNormalDelta = mix(nycNormalDelta, vec2((rimG - 0.5) * 0.45, -0.35), nycCutRimMask * 0.75);
-        }
+${fragDamageEvalBlock}
         `
       )
       .replace(

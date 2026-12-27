@@ -24,9 +24,9 @@ const VALID_SYNC_MODES = Object.freeze(["harmonic", "lock60", "unlocked"]);
 
 export const PIXEL_BUDGETS = Object.freeze({
   ultra: 1_380_000,
-  high: 1_150_000,
-  balanced: 980_000,
-  perf: 900_000,
+  high: 1_100_000,
+  balanced: 960_000,
+  perf: 850_000,
 });
 
 const HARD_MAX_DPR = 1.5;

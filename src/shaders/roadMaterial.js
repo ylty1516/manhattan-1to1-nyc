@@ -113,7 +113,7 @@ export function createRoadMaterial() {
     polygonOffsetUnits: -2,
   });
 
-  mat.customProgramCacheKey = () => "nyc-gta-road-pbr-v11";
+  mat.customProgramCacheKey = () => "nyc-gta-road-pbr-v12";
 
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uNightFactor = uniforms.uNightFactor;
@@ -257,22 +257,24 @@ export function createRoadMaterial() {
           return rNorm * ring * 0.38;
         }
 
-        // Unified C-infinity continuous world-space 28m NYC streetlamp pool + warm HPS/LED tone
+        // Unified C-infinity continuous world-space 28m NYC streetlamp pool (fast 2x2 4-tap, zero seams!)
         vec4 roadEvalNightLampPool(vec2 worldXZ, float anisoFwW) {
           vec2 lampUv = worldXZ / 28.0;
-          vec2 lampCell = floor(lampUv);
-          vec2 lampF = fract(lampUv);
+          vec2 baseCell = floor(lampUv - 0.5);
+          vec2 lampF = lampUv - baseCell; // strictly in [0.5, 1.5]^2
           float lampSum = 0.0;
-          for (int oy = -1; oy <= 1; oy++) {
-            for (int ox = -1; ox <= 1; ox++) {
+          for (int oy = 0; oy <= 1; oy++) {
+            for (int ox = 0; ox <= 1; ox++) {
               vec2 nb = vec2(float(ox), float(oy));
-              float ls = roadHash(lampCell + nb + vec2(37.0, 91.0));
-              vec2 lp = nb + vec2(0.18 + 0.64 * fract(ls * 17.3), 0.18 + 0.64 * fract(ls * 43.1));
+              float ls = roadHash(baseCell + nb + vec2(37.0, 91.0));
+              vec2 lp = nb + vec2(0.26 + 0.48 * fract(ls * 17.3), 0.26 + 0.48 * fract(ls * 43.1));
               vec2 ld = lp - lampF;
-              lampSum += exp(-dot(ld, ld) * 11.0);
+              float d2 = dot(ld, ld);
+              // Nearest omitted cell is >= 0.76 away (d2 >= 0.5776); smoothstep hits 0.0 before boundary -> 0 seams!
+              lampSum += exp(-d2 * 11.0) * smoothstep(0.56, 0.30, d2);
             }
           }
-          float rawLamp = clamp(lampSum * 0.42, 0.0, 0.65) + 0.010;
+          float rawLamp = clamp(lampSum * 0.44, 0.0, 0.65) + 0.010;
           float pool = mix(rawLamp, 0.095, smoothstep(0.18, 0.85, anisoFwW / 28.0));
           vec2 mGrid = vec2(
              worldXZ.x * 0.8755 + worldXZ.y * 0.4833,
@@ -1338,7 +1340,7 @@ export function createRoadMarkingsMaterial() {
     polygonOffsetUnits: -4,
   });
 
-  mat.customProgramCacheKey = () => "nyc-gta-road-markings-pbr-v13";
+  mat.customProgramCacheKey = () => "nyc-gta-road-markings-pbr-v14";
 
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uNightFactor = uniforms.uNightFactor;
@@ -1464,19 +1466,20 @@ export function createRoadMarkingsMaterial() {
 
         vec4 mkEvalNightLampPool(vec2 worldXZ, float anisoFwW) {
           vec2 lampUv = worldXZ / 28.0;
-          vec2 lampCell = floor(lampUv);
-          vec2 lampF = fract(lampUv);
+          vec2 baseCell = floor(lampUv - 0.5);
+          vec2 lampF = lampUv - baseCell; // strictly in [0.5, 1.5]^2
           float lampSum = 0.0;
-          for (int oy = -1; oy <= 1; oy++) {
-            for (int ox = -1; ox <= 1; ox++) {
+          for (int oy = 0; oy <= 1; oy++) {
+            for (int ox = 0; ox <= 1; ox++) {
               vec2 nb = vec2(float(ox), float(oy));
-              float ls = mkHash(lampCell + nb + vec2(37.0, 91.0));
-              vec2 lp = nb + vec2(0.18 + 0.64 * fract(ls * 17.3), 0.18 + 0.64 * fract(ls * 43.1));
+              float ls = mkHash(baseCell + nb + vec2(37.0, 91.0));
+              vec2 lp = nb + vec2(0.26 + 0.48 * fract(ls * 17.3), 0.26 + 0.48 * fract(ls * 43.1));
               vec2 ld = lp - lampF;
-              lampSum += exp(-dot(ld, ld) * 11.0);
+              float d2 = dot(ld, ld);
+              lampSum += exp(-d2 * 11.0) * smoothstep(0.56, 0.30, d2);
             }
           }
-          float rawLamp = clamp(lampSum * 0.42, 0.0, 0.65) + 0.010;
+          float rawLamp = clamp(lampSum * 0.44, 0.0, 0.65) + 0.010;
           float pool = mix(rawLamp, 0.095, smoothstep(0.18, 0.85, anisoFwW / 28.0));
           vec2 mGrid = vec2(
              worldXZ.x * 0.8755 + worldXZ.y * 0.4833,

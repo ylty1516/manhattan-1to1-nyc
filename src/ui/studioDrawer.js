@@ -25,7 +25,7 @@ export const STUDIO_WEATHER_HINTS = Object.freeze({
 
 export const STUDIO_QUALITY_HINTS = Object.freeze({
   ultra: "3K · SSAO · 丁达尔光束",
-  high: "2K · HDR · FXAA",
+  high: "默认推荐 · HDR Bloom + AgX + FXAA·CAS · 稳 60 帧",
   perf: "2K · 原生 MSAA",
 });
 

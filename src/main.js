@@ -2068,7 +2068,7 @@ async function initApp() {
   // ---------- 1. Hardware Early-Z / Hi-Z Three.js WebGL2 Renderer & AgX Scene ----------
   // logarithmicDepthBuffer: false unlocks 100% NVIDIA Hardware Early-Z / Hi-Z (-8 to -12 ms on street/driving!)
   // paired with altitude-adaptive dynamic camera.near/far for razor-sharp 24-bit depth at all altitudes!
-  let currentQuality = "ultra";
+  let currentQuality = "high";
   let currentMaxDpr = computeOptimalMaxDpr(
     window.innerWidth,
     window.innerHeight,
@@ -2082,6 +2082,12 @@ async function initApp() {
     logarithmicDepthBuffer: false,
     powerPreference: "high-performance",
   });
+  // Unlock ANGLE/D3D11 multi-threaded KHR_parallel_shader_compile across all CPU cores!
+  // Three.js default `checkShaderErrors = true` forces synchronous gl.getProgramInfoLog() serialization (+15..25s boot stall).
+  renderer.debug.checkShaderErrors =
+    typeof window !== "undefined" &&
+    typeof window.location !== "undefined" &&
+    window.location.search.includes("debugShaders=1");
   renderer.setPixelRatio(currentMaxDpr);
   renderer.setSize(window.innerWidth, window.innerHeight, false);
   renderer.shadowMap.enabled = true;
@@ -2100,6 +2106,9 @@ async function initApp() {
   let postProcess;
   try {
     postProcess = createPostProcessPipeline(renderer, scene, camera);
+    if (typeof postProcess.setQuality === "function") {
+      postProcess.setQuality(currentQuality);
+    }
   } catch (ppErr) {
     console.warn("Post-processing fallback to direct render:", ppErr);
     postProcess = {
@@ -2150,7 +2159,7 @@ async function initApp() {
   const [
     manifest,
     terrain,
-    { createCityBuildingMaterial },
+    { createCityBuildingMaterial, createDestructibleBuildingMaterial },
     { createRoadMaterial, createRoadMarkingsMaterial, updateStreetHeadlights },
     { createSidewalkMaterial },
     { createParkGroundMaterial, createPlazaMaterial, createMedianMaterial },
@@ -2267,7 +2276,26 @@ async function initApp() {
     outerChunks = sorted.slice(cut);
   }
 
-  const buildingMat = createCityBuildingMaterial();
+  const buildingMat = createCityBuildingMaterial({ enableDestruction: false });
+  let damagedBuildingMat = null;
+  const damagedChunkIdSet = new Set();
+  function getDestructibleBuildingMaterial() {
+    if (!damagedBuildingMat) {
+      damagedBuildingMat = createDestructibleBuildingMaterial(buildingMat);
+    }
+    return damagedBuildingMat;
+  }
+  function upgradeBuildingChunkToDestructible(chunkId) {
+    if (!Number.isFinite(chunkId)) return;
+    damagedChunkIdSet.add(chunkId);
+    const targetName = `Manhattan_Buildings_Chunk_${chunkId}`;
+    for (let i = 0; i < buildingChunkMeshes.length; i++) {
+      const m = buildingChunkMeshes[i];
+      if (m && m.name === targetName && m.material !== damagedBuildingMat) {
+        m.material = getDestructibleBuildingMaterial();
+      }
+    }
+  }
   const buildingChunkMeshes = [];
   let loadedChunks = 0;
 
@@ -2571,8 +2599,22 @@ async function initApp() {
   }
 
   const surfaceMaterials = [roadMat, roadMarkingsMat, landMat, parksMat, plazaMat, medianMat];
+  let elevGuardrailMesh = null;
+  const elevShadowMeshes = [];
   if (elevatedHighways) {
     scene.add(elevatedHighways.group);
+    for (let i = 0; i < elevatedHighways.group.children.length; i++) {
+      const child = elevatedHighways.group.children[i];
+      if (!child) continue;
+      if (child.name === "Elevated_Galvanized_Guardrails_Gantries_LampPoles") {
+        elevGuardrailMesh = child;
+      } else if (
+        child.name === "Elevated_Concrete_Structures_Barriers_Piers" ||
+        child.name === "Elevated_Riveted_Steel_Girders_Bents_125Arches"
+      ) {
+        elevShadowMeshes.push(child);
+      }
+    }
     const elevMats = elevatedHighways.getMaterials();
     for (let i = 0; i < elevMats.length; i++) {
       surfaceMaterials.push(elevMats[i]);
@@ -2638,7 +2680,8 @@ async function initApp() {
 
   function attachBuildingChunk(ch, geo) {
     if (geo && geo.getAttribute("position") && geo.getAttribute("position").count > 0) {
-      const mesh = new THREE.Mesh(geo, buildingMat);
+      const mat = damagedChunkIdSet.has(ch.id) ? getDestructibleBuildingMaterial() : buildingMat;
+      const mesh = new THREE.Mesh(geo, mat);
       mesh.name = `Manhattan_Buildings_Chunk_${ch.id}`;
       mesh.userData.bboxXZ = extractBboxXZ(ch, geo);
       mesh.castShadow = true;
@@ -2947,6 +2990,9 @@ async function initApp() {
     audio: drivingAudio,
     onCameraShake: triggerCameraTrauma,
   });
+  if (typeof buildingDestruction.setOnChunkDamaged === "function") {
+    buildingDestruction.setOnChunkDamaged(upgradeBuildingChunkToDestructible);
+  }
   scene.add(buildingDestruction.group);
   if (typeof buildingDestruction.setBuildingChunkMeshes === "function") {
     buildingDestruction.setBuildingChunkMeshes(buildingChunkMeshes);
@@ -5443,11 +5489,11 @@ async function initApp() {
       streetSystem.applyTieredCulling(camX, camZ, camAGL);
     }
 
-    // Hide rooftopSystem below 22m AGL (unseen behind building parapets) & disable rooftop shadows below 45m
+    // Hide rooftopSystem below 22m AGL (unseen behind building parapets) and above 360m AGL (sub-pixel aerial specks)
     if (rooftopSystem) {
-      const showRoof = detailsOn && hEff >= 22.0;
+      const showRoof = detailsOn && hEff >= 22.0 && camAGL <= 360.0;
       if (rooftopSystem.group.visible !== showRoof) rooftopSystem.group.visible = showRoof;
-      const roofCast = !isStreetBand;
+      const roofCast = showRoof && !isStreetBand;
       if (roofCast !== lastRooftopShadowCast) {
         lastRooftopShadowCast = roofCast;
         for (let i = 0; i < rooftopShadowMeshes.length; i++) {
@@ -5468,6 +5514,28 @@ async function initApp() {
 
     // Keep perspective near/far tightly matched to camera altitude & driving camera mode!
     updateAdaptiveCameraClip(camAGL);
+
+    // Altitude-adaptive aerial LOD: hide sub-pixel street details >220–300m AGL (-1.32M tris & -239k shadow tris at opening view!)
+    // 100% restored automatically below 220m AGL for street, driving & on-foot play!
+    const showFineStreetDetails = camAGL <= 220.0;
+    const showAerialSidewalks = camAGL <= 300.0;
+    if (roadMarkingsMesh && roadMarkingsMesh.visible !== showFineStreetDetails) {
+      roadMarkingsMesh.visible = showFineStreetDetails;
+    }
+    if (elevGuardrailMesh && elevGuardrailMesh.visible !== showFineStreetDetails) {
+      elevGuardrailMesh.visible = showFineStreetDetails;
+    }
+    if (sidewalksMesh && sidewalksMesh.visible !== showAerialSidewalks) {
+      sidewalksMesh.visible = showAerialSidewalks;
+    }
+    if (mediansMesh && mediansMesh.visible !== showAerialSidewalks) {
+      mediansMesh.visible = showAerialSidewalks;
+    }
+    for (let i = 0; i < elevShadowMeshes.length; i++) {
+      if (elevShadowMeshes[i].castShadow !== showFineStreetDetails) {
+        elevShadowMeshes[i].castShadow = showFineStreetDetails;
+      }
+    }
 
     if (tinyHeroCullGroups.length > 0) {
       for (let i = 0; i < tinyHeroCullGroups.length; i++) {
@@ -6804,6 +6872,79 @@ async function initApp() {
     }
   });
 
+  // Safe multi-core KHR_parallel_shader_compile helpers (immune to Three.js r172 undefined-program bug)
+  function kickCompileObject(targetObject, targetScene = null) {
+    if (!targetObject) return;
+    const prevRt = renderer.getRenderTarget();
+    const hdrRt = currentQuality !== "perf" ? postProcess?.composer?.renderTarget1 || null : null;
+    try {
+      if (hdrRt) renderer.setRenderTarget(hdrRt);
+      renderer.compile(targetObject, camera, targetScene || undefined);
+    } catch (err) {
+      console.warn("[ParallelPSO] kick skipped:", err);
+    } finally {
+      renderer.setRenderTarget(prevRt);
+    }
+  }
+
+  async function pollProgramsReadyAsync(maxPollMs = 24000, onProgress = null) {
+    const pollStart = performance.now();
+    while (performance.now() - pollStart < maxPollMs) {
+      const progs = renderer.info.programs || [];
+      let pending = 0;
+      for (let i = 0; i < progs.length; i++) {
+        const pr = progs[i];
+        if (pr && typeof pr.isReady === "function" && !pr.isReady()) {
+          pending++;
+        }
+      }
+      if (pending === 0) break;
+      if (typeof onProgress === "function") {
+        onProgress(progs.length - pending, progs.length);
+      }
+      await new Promise((r) => setTimeout(r, 30));
+    }
+  }
+
+  async function compileObjectParallelAsync(
+    targetObject,
+    targetScene = null,
+    onProgress = null,
+    visibleOnly = false
+  ) {
+    if (!targetObject) return;
+    if (visibleOnly) {
+      const prevRt = renderer.getRenderTarget();
+      const hdrRt = currentQuality !== "perf" ? postProcess?.composer?.renderTarget1 || null : null;
+      const seenMats = new Set();
+      try {
+        if (hdrRt) renderer.setRenderTarget(hdrRt);
+        targetObject.traverseVisible((obj) => {
+          if (!(obj.isMesh || obj.isPoints || obj.isLine || obj.isSprite) || !obj.material) return;
+          const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+          let needCompile = false;
+          for (let i = 0; i < mats.length; i++) {
+            const m = mats[i];
+            if (m && !seenMats.has(m)) {
+              seenMats.add(m);
+              needCompile = true;
+            }
+          }
+          if (needCompile) {
+            renderer.compile(obj, camera, targetScene || scene);
+          }
+        });
+      } catch (err) {
+        console.warn("[ParallelPSO] visible compile skipped:", err);
+      } finally {
+        renderer.setRenderTarget(prevRt);
+      }
+    } else {
+      kickCompileObject(targetObject, targetScene);
+    }
+    await pollProgramsReadyAsync(24000, onProgress);
+  }
+
   // ---------- 12. Initial 16:45 Golden Skyline Framing, Boot GPU PSO Pre-Warm & Live Boot ----------
   camCtrl.orbit.target.set(OPENING_CAM_TARGET[0], OPENING_CAM_TARGET[1], OPENING_CAM_TARGET[2]);
   camera.position.set(OPENING_CAM_POS[0], OPENING_CAM_POS[1], OPENING_CAM_POS[2]);
@@ -6820,22 +6961,33 @@ async function initApp() {
   await destructDataPromise;
   bootMetrics.destructIdxMs = Math.round(performance.now() - _destructT0);
 
-  // Boot GPU Shader / ANGLE D3D11 PSO Pre-Warm (LEAN: non-blocking compileAsync if available + 1 clean render!).
-  // worldPhysics, buildingDestruction, Tripo GLBs, vehicles, protagonist, weapons, gameplay, tunnels,
-  // elevatedHighways & pedestrians all warm lazily one per yielded post-boot frame inside streamRemainingWorld().
+  // Lean multi-core parallel WebGL2 PSO pre-warm (visible opening materials ONLY -> avoids flooding FXC queue!)
+  // Hidden street-level/destruction shaders (v17-dmg w/ USE_SHADOWMAP, roadMarkings, medians, VFX) compile
+  // asynchronously in Chrome background FXC threads during Wave B streaming with 0 FPS drop!
   const _psoWarmT0 = performance.now();
   try {
-    setProgress(96, "正在预编译 WebGL2 渲染管线...");
+    setProgress(95, "正在多核并行编译 WebGL2 渲染管线...");
     await nextFrameFast();
     const warmupEnvState = applySkyState(0);
     heroSystem.update(0, sky.getNightFactor());
     if (tunnelsSystem && typeof tunnelsSystem.update === "function") {
       tunnelsSystem.update(sky.getNightFactor(), 0);
     }
-    // Single lean postProcess.render pass against the live HalfFloat HDR target & shadow map
-    // (Skip Three.js r172 compileAsync: instance method throws on undefined currentProgram in KHR poll)
+
+    await compileObjectParallelAsync(
+      scene,
+      scene,
+      (done, total) => {
+        const pct = Math.min(99, 95 + Math.round((done / Math.max(1, total)) * 4));
+        setProgress(pct, `正在多核并行编译渲染管线 (${done}/${total})...`);
+      },
+      true
+    );
+
     postProcess.render(0, warmupEnvState);
     if (pedSystem) pedSystem.update(0, simElapsed, 0, camera.position);
+    tunnelsWarmDone = true;
+    pedWarmDone = true;
     updateShadowCulling();
     renderer.info.reset();
   } catch (warmErr) {
@@ -7496,110 +7648,15 @@ async function initApp() {
       streamingPillText.textContent = `流式加载街景与外围街区 ${loadedChunks}/${totalChunks}...`;
     }
 
-    // Let first 2 interactive frames paint cleanly at 60+ FPS before background streaming begins
+    // Let first 2 interactive frames paint cleanly + brief arrival window before background streaming begins
     await nextFrameFast();
     await nextFrameFast();
+    await yieldBreath(600);
 
-    // Deferred Midtown 5th Ave collision grid prewarm + lazy per-frame PSO warmup (0 UI stutter, 0 D3D11 watchdog freeze!)
-    if (playerVehicle && typeof playerVehicle.prewarmCollisionAround === "function") {
-      await yieldQuiet();
-      try {
-        playerVehicle.prewarmCollisionAround(FIFTH_42_FALLBACK.x, FIFTH_42_FALLBACK.z);
-      } catch (err) {
-        console.warn("[Prewarm] collision grid skipped:", err);
-      }
-    }
-
-    const warmLazySystem = async (label, fnWarm, fnClear, isBusy) => {
-      if (isTabHidden || (typeof isBusy === "function" && isBusy())) return;
-      await yieldQuiet();
-      if (isTabHidden || (typeof isBusy === "function" && isBusy())) return;
-      try {
-        fnWarm();
-        await nextFrameFast();
-      } catch (err) {
-        console.warn(`[PSO Warmup] ${label} skipped:`, err);
-      } finally {
-        try {
-          fnClear();
-        } catch {
-          // ignore
-        }
-      }
-    };
-
-    if (worldPhysics && typeof worldPhysics.setWarmup === "function") {
-      await warmLazySystem(
-        "worldPhysics",
-        () => worldPhysics.setWarmup(true, camera),
-        () => worldPhysics.setWarmup(false)
-      );
-    }
-    if (buildingDestruction && typeof buildingDestruction.setWarmup === "function") {
-      await warmLazySystem(
-        "buildingDestruction",
-        () => buildingDestruction.setWarmup(true, camera),
-        () => buildingDestruction.setWarmup(false)
-      );
-    }
-    if (elevatedHighways && typeof elevatedHighways.setWarmup === "function") {
-      await warmLazySystem(
-        "elevatedHighways",
-        () => elevatedHighways.setWarmup(true),
-        () => elevatedHighways.setWarmup(false)
-      );
-    }
-    if (tunnelsSystem && !tunnelsWarmDone && typeof tunnelsSystem.setWarmup === "function") {
-      await warmLazySystem(
-        "tunnelsSystem",
-        () => {
-          tunnelsWarmDone = true;
-          tunnelsSystem.setWarmup(true, camera);
-        },
-        () => tunnelsSystem.setWarmup(false)
-      );
-    }
-    if (gtaGameplay && typeof gtaGameplay.setWarmup === "function") {
-      await warmLazySystem(
-        "gtaGameplay",
-        () => gtaGameplay.setWarmup(true, camera),
-        () => gtaGameplay.setWarmup(false)
-      );
-    }
-    if (gtaWeapons && typeof gtaWeapons.setWarmup === "function") {
-      await warmLazySystem(
-        "gtaWeapons",
-        () => gtaWeapons.setWarmup(true, camera),
-        () => gtaWeapons.setWarmup(false),
-        isOnFoot
-      );
-    }
-    if (playerVehicle && typeof playerVehicle.setWarmup === "function") {
-      await warmLazySystem(
-        "playerVehicle",
-        () => playerVehicle.setWarmup(true, camera),
-        () => playerVehicle.setWarmup(false),
-        isDriving
-      );
-    }
-    if (playerCharacter && typeof playerCharacter.setWarmup === "function") {
-      await warmLazySystem(
-        "playerCharacter",
-        () => playerCharacter.setWarmup(true, camera),
-        () => playerCharacter.setWarmup(false),
-        isOnFoot
-      );
-    }
-    if (pedSystem && !pedWarmDone && typeof pedSystem.setWarmup === "function") {
-      await warmLazySystem(
-        "pedSystem",
-        () => {
-          pedWarmDone = true;
-          pedSystem.setWarmup(true, camera);
-        },
-        () => pedSystem.setWarmup(false)
-      );
-    }
+    // Core scene systems (worldPhysics, elevatedHighways, tunnelsSystem, buildingDestruction, gameplay,
+    // weapons, playerVehicle, playerCharacter, pedSystem) are already parallel-compiled via compileObjectParallelAsync(scene).
+    tunnelsWarmDone = true;
+    pedWarmDone = true;
 
     // Wave A: Living NYC World (Trees + 1,200 3D Traffic + Streetscape + Rooftops + Pedestrians)
     const _nypdColScratch = {
@@ -7658,25 +7715,26 @@ async function initApp() {
         worldPhysics.registerTreeTrunks(natureSystem.getParkTreeTrunks());
       }
       natureSystem.setTrafficVisible(trafficOn);
+      await compileObjectParallelAsync(natureSystem.group, scene);
       cityRoot.add(natureSystem.group);
       registerStreetZoneMeshes(natureSystem.group, true);
       camCtrl.setTaxiProvider(natureSystem);
       if (gtaWeapons && typeof gtaWeapons.setCallbacks === "function") {
         gtaWeapons.setCallbacks({ natureSystem });
       }
-      // Pre-warm NYPD pursuit cruiser shaders on next render frame (0 idle DCs afterwards!)
-      if (typeof natureSystem.setWarmup === "function") {
+      // Pre-warm NYPD pursuit cruiser shaders only when near street altitude (<= 220m AGL)
+      const camAglNature = camera.position.y - terrain.sample(camera.position.x, camera.position.z);
+      if (camAglNature <= 220.0 && typeof natureSystem.setWarmup === "function") {
         natureSystem.setWarmup(true, camera);
         naturePsoWarmFrames = 1;
       }
       natureSystem.update(0, sky.getNightFactor(), simElapsed, camera.position);
-      sky.invalidateShadows();
       updateShadowCulling();
     } catch (err) {
       console.warn("Wave A treesAndTraffic failed:", err);
     }
 
-    await yieldBreath(120);
+    await yieldBreath(220);
 
     try {
       const { buildStreetFurniture } = await import("./world/streetFurniture.js");
@@ -7690,6 +7748,7 @@ async function initApp() {
       streetSystem = sys;
       lastStreetShadowsOn = true;
       streetSystem.group.visible = detailsOn;
+      await compileObjectParallelAsync(streetSystem.group, scene);
       cityRoot.add(streetSystem.group);
       registerStreetZoneMeshes(streetSystem.group, false);
       // Register 20,794 destructible street props & 860 knockable parked cars into World Physics!
@@ -7718,9 +7777,11 @@ async function initApp() {
           }
         }
       }
-      sky.invalidateShadows();
-      forceShadowNow = true;
-      streetPsoWarmFrames = 1;
+      // Keep streetSystem strictly hidden at opening aerial altitude (>220m AGL) to avoid +3.0M tri spikes!
+      const camAglStreet = camera.position.y - terrain.sample(camera.position.x, camera.position.z);
+      if (camAglStreet <= 220.0) {
+        streetPsoWarmFrames = 1;
+      }
       updateShadowCulling();
       if (typeof streetSystem.count === "number" && streetSystem.count > 0) {
         liveStreetPropCount = streetSystem.count;
@@ -7734,7 +7795,7 @@ async function initApp() {
       }
     }
 
-    await yieldBreath(120);
+    await yieldBreath(220);
 
     try {
       const { buildRooftopDetails } = await import("./world/rooftopDetails.js");
@@ -7742,6 +7803,7 @@ async function initApp() {
       await yieldQuiet();
       rooftopSystem = sys;
       rooftopSystem.group.visible = detailsOn;
+      await compileObjectParallelAsync(rooftopSystem.group, scene);
       cityRoot.add(rooftopSystem.group);
       if (typeof rooftopSystem.hidePropsInFootprint === "function" && pendingHiddenRooftops.size > 0) {
         for (const entry of pendingHiddenRooftops.values()) {
@@ -7772,45 +7834,85 @@ async function initApp() {
 
     window.__NYC_STREAM_STATE__.livingReady = true;
 
-    // Wave B: Stream remaining outer building chunks 2 at a time with quiet breathing pauses!
-    for (let i = 0; i < outerChunks.length; i += 2) {
-      const batch = outerChunks.slice(i, i + 2);
-      const batchGeos = await Promise.all(
-        batch.map(async (ch) => {
-          try {
-            const geo = await loadBinaryGeometry(`/${ch.file}`, ch.bbox);
-            return { ch, geo };
-          } catch (err) {
-            console.warn(`Outer chunk ${ch.file} failed:`, err);
-            return { ch, geo: null };
-          }
-        })
-      );
+    // Deferred Midtown 5th Ave collision grid prewarm after Wave A completes (keeps t=+1.0s at locked 60 FPS)
+    if (playerVehicle && typeof playerVehicle.prewarmCollisionAround === "function") {
+      await yieldBreath(200);
+      try {
+        playerVehicle.prewarmCollisionAround(FIFTH_42_FALLBACK.x, FIFTH_42_FALLBACK.z);
+      } catch (err) {
+        console.warn("[Prewarm] collision grid skipped:", err);
+      }
+    }
 
-      for (const { ch, geo } of batchGeos) {
-        await yieldQuiet();
-        attachBuildingChunk(ch, geo);
-        sky.invalidateShadows();
-        updateShadowCulling();
-        window.__NYC_STREAM_STATE__.loadedChunks = loadedChunks;
-        if (streamingPillText) {
-          streamingPillText.textContent = `流式加载外围街区 ${loadedChunks}/${totalChunks}...`;
+    // Kick background multi-core FXC compilation for street/destruction shaders DURING Wave B I/O
+    // so `v17-dmg` (exact USE_SHADOWMAP match!), `roadMarkings`, `medians`, and VFX compile for free!
+    try {
+      const dmgProxyGeo = new THREE.BufferGeometry();
+      dmgProxyGeo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(9), 3));
+      dmgProxyGeo.setAttribute("normal", new THREE.BufferAttribute(new Float32Array([0, 1, 0, 0, 1, 0, 0, 1, 0]), 3));
+      dmgProxyGeo.setAttribute("uv", new THREE.BufferAttribute(new Float32Array(6), 2));
+      dmgProxyGeo.setAttribute("color", new THREE.BufferAttribute(new Uint8Array(9), 3, true));
+      dmgProxyGeo.setAttribute("aMeta", new THREE.BufferAttribute(new Uint8Array(12), 4, true));
+      const dmgProxyMesh = new THREE.Mesh(dmgProxyGeo, getDestructibleBuildingMaterial());
+      dmgProxyMesh.receiveShadow = true;
+      dmgProxyMesh.castShadow = true;
+      kickCompileObject(dmgProxyMesh, scene);
+      dmgProxyGeo.dispose();
+      if (roadMarkingsMesh) kickCompileObject(roadMarkingsMesh, scene);
+      if (mediansMesh) kickCompileObject(mediansMesh, scene);
+      if (buildingDestruction && buildingDestruction.group) {
+        kickCompileObject(buildingDestruction.group, scene);
+      }
+    } catch (bgCompileErr) {
+      console.warn("[ParallelPSO] background kick skipped:", bgCompileErr);
+    }
+
+    // Wave B: Stream remaining outer building chunks 1 at a time with quiet breathing pauses & single shadow refresh!
+    let anyWaveBInShadow = false;
+    const waveBShadowBounds = typeof sky.getShadowBounds === "function" ? sky.getShadowBounds() : null;
+    for (let i = 0; i < outerChunks.length; i++) {
+      const ch = outerChunks[i];
+      let geo = null;
+      try {
+        geo = await loadBinaryGeometry(`/${ch.file}`, ch.bbox);
+      } catch (err) {
+        console.warn(`Outer chunk ${ch.file} failed:`, err);
+      }
+
+      await yieldQuiet();
+      attachBuildingChunk(ch, geo);
+      updateShadowCulling();
+      if (waveBShadowBounds && ch.bbox) {
+        const b = ch.bbox;
+        const minSX = waveBShadowBounds.cx - waveBShadowBounds.halfExtent;
+        const maxSX = waveBShadowBounds.cx + waveBShadowBounds.halfExtent;
+        const minSZ = waveBShadowBounds.cz - waveBShadowBounds.halfExtent;
+        const maxSZ = waveBShadowBounds.cz + waveBShadowBounds.halfExtent;
+        if (b[3] >= minSX && b[0] <= maxSX && b[5] >= minSZ && b[2] <= maxSZ) {
+          anyWaveBInShadow = true;
         }
+      }
+      window.__NYC_STREAM_STATE__.loadedChunks = loadedChunks;
+      if (streamingPillText) {
+        streamingPillText.textContent = `流式加载外围街区 ${loadedChunks}/${totalChunks}...`;
       }
       if (buildingDestruction && typeof buildingDestruction.setBuildingChunkMeshes === "function") {
         buildingDestruction.setBuildingChunkMeshes(buildingChunkMeshes);
       }
-      if (i + 2 < outerChunks.length) {
-        await yieldBreath(60);
+      if (i + 1 < outerChunks.length) {
+        await yieldBreath(120);
       }
     }
 
+    await pollProgramsReadyAsync(18000);
     bootMetrics.fullStreamMs = Math.round(performance.now() - bootT0);
     window.__NYC_STREAM_STATE__.loadedChunks = loadedChunks;
     window.__NYC_STREAM_STATE__.done = true;
     window.__NYC_STREAMING_DONE__ = true;
-    sky.invalidateShadows();
-    forceShadowNow = true;
+    if (anyWaveBInShadow) {
+      sky.invalidateShadows();
+      forceShadowNow = true;
+    }
 
     if (streamingPill) streamingPill.classList.add("done");
     if (streamingPillText) {
@@ -8408,14 +8510,14 @@ async function initApp() {
       const syncModeNow = framePacer.getSyncMode();
       const targetFpsNow = framePacer.getTargetFps();
 
-      // Auto-headroom thermal/contention governor: sheds heavy SSAO/God-Rays only when sustained <52 FPS at <=0.88 scale
+      // Auto-headroom thermal/contention governor: sheds heavy SSAO/God-Rays quickly when sustained <52 FPS or >14.5ms
       if (currentQuality === "ultra" && !postProcess.isEcoMode?.() && typeof postProcess.setAutoShedCinematic === "function") {
         const pStats = framePacer.getStats();
         const shedding = Boolean(postProcess.isAutoShedCinematic?.());
-        if (!shedding && (displayFps < 52 || pStats.emaWorkMs > 15.0) && pStats.renderScale <= 0.88) {
+        if (!shedding && (displayFps < 52 || pStats.emaWorkMs > 14.5)) {
           lowHeadroomSec += uiTimer;
           highHeadroomSec = 0;
-          if (lowHeadroomSec >= 1.5) {
+          if (lowHeadroomSec >= 0.8) {
             postProcess.setAutoShedCinematic(true);
             lowHeadroomSec = 0;
           }

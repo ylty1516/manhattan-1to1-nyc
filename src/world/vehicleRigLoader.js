@@ -2284,18 +2284,57 @@ const GLB_TEX_SLOTS = ["map", "normalMap", "roughnessMap", "metalnessMap", "emis
  * assigns high-quality downscaled canvases, marks needsUpdate = true, and
  * closes replaced ImageBitmaps once traversal completes.
  */
-export function downscaleGlbTextures(root, maxDim = 1024) {
+export function downscaleGlbTextures(root, maxDim = 1024, secondaryMaxDim = 512) {
   if (!root || typeof document === "undefined" || typeof document.createElement !== "function") {
     return 0;
   }
-  const limit = Number.isFinite(maxDim) && maxDim > 0 ? Math.floor(maxDim) : 1024;
-  const seen = new Set();
-  const resizedImages = new Map();
-  const toClose = new Set();
-  let count = 0;
+  const primaryLimit = Number.isFinite(maxDim) && maxDim > 0 ? Math.floor(maxDim) : 1024;
+  const subLimit = Number.isFinite(secondaryMaxDim) && secondaryMaxDim > 0 ? Math.floor(secondaryMaxDim) : 512;
+  const tinyLimit = Math.min(subLimit, 256);
 
+  // Collect textured meshes and bounding-box diagonals so multi-part Tripo cars keep top-2 chassis parts at maxDim
+  const meshEntries = [];
+  let maxDiag = 0;
   root.traverse((obj) => {
     if (!obj || !obj.material) return;
+    let diag = 0;
+    const geo = obj.geometry;
+    if (geo) {
+      if (!geo.boundingBox && typeof geo.computeBoundingBox === "function") {
+        geo.computeBoundingBox();
+      }
+      const bb = geo.boundingBox;
+      if (bb) {
+        const dx = bb.max.x - bb.min.x;
+        const dy = bb.max.y - bb.min.y;
+        const dz = bb.max.z - bb.min.z;
+        diag = Math.hypot(dx, dy, dz);
+      }
+    }
+    if (diag > maxDiag) maxDiag = diag;
+    meshEntries.push({ obj, diag });
+  });
+
+  const isMultiPart = meshEntries.length > 6;
+  const primaryMeshes = new Set();
+  if (isMultiPart) {
+    const sorted = meshEntries.slice().sort((a, b) => b.diag - a.diag);
+    for (let i = 0; i < Math.min(2, sorted.length); i++) {
+      primaryMeshes.add(sorted[i].obj);
+    }
+  }
+
+  // Pass 1: determine the highest required resolution per unique source image
+  const imgTargetLimit = new Map();
+  const texturesToProcess = [];
+  const seen = new Set();
+  for (let m = 0; m < meshEntries.length; m++) {
+    const { obj, diag } = meshEntries[m];
+    const limit = !isMultiPart || primaryMeshes.has(obj)
+      ? primaryLimit
+      : diag < maxDiag * 0.18
+        ? tinyLimit
+        : subLimit;
     const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
     for (let i = 0; i < mats.length; i++) {
       const mat = mats[i];
@@ -2306,40 +2345,55 @@ export function downscaleGlbTextures(root, maxDim = 1024) {
         seen.add(tex);
         const img = tex.image;
         if (!img) continue;
-        if (resizedImages.has(img)) {
-          tex.image = resizedImages.get(img);
-          tex.needsUpdate = true;
-          count++;
-          continue;
-        }
-        const w = img.width || img.naturalWidth || 0;
-        const h = img.height || img.naturalHeight || 0;
-        if (w <= 0 || h <= 0 || (w <= limit && h <= limit)) continue;
-        const scale = limit / Math.max(w, h);
-        const nw = Math.max(1, Math.round(w * scale));
-        const nh = Math.max(1, Math.round(h * scale));
-        try {
-          const canvas = document.createElement("canvas");
-          canvas.width = nw;
-          canvas.height = nh;
-          const ctx = canvas.getContext("2d");
-          if (!ctx) continue;
-          ctx.imageSmoothingEnabled = true;
-          ctx.imageSmoothingQuality = "high";
-          ctx.drawImage(img, 0, 0, nw, nh);
-          resizedImages.set(img, canvas);
-          tex.image = canvas;
-          tex.needsUpdate = true;
-          if (typeof img.close === "function") {
-            toClose.add(img);
-          }
-          count++;
-        } catch {
-          // Leave original texture intact if offscreen drawImage fails
-        }
+        texturesToProcess.push(tex);
+        const prev = imgTargetLimit.get(img) || 0;
+        if (limit > prev) imgTargetLimit.set(img, limit);
       }
     }
-  });
+  }
+
+  // Pass 2: downscale each unique source image once to its highest needed limit
+  const resizedImages = new Map();
+  const toClose = new Set();
+  let count = 0;
+
+  for (let i = 0; i < texturesToProcess.length; i++) {
+    const tex = texturesToProcess[i];
+    const img = tex.image;
+    if (!img) continue;
+    if (resizedImages.has(img)) {
+      tex.image = resizedImages.get(img);
+      tex.needsUpdate = true;
+      count++;
+      continue;
+    }
+    const limit = imgTargetLimit.get(img) || primaryLimit;
+    const w = img.width || img.naturalWidth || 0;
+    const h = img.height || img.naturalHeight || 0;
+    if (w <= 0 || h <= 0 || (w <= limit && h <= limit)) continue;
+    const scale = limit / Math.max(w, h);
+    const nw = Math.max(1, Math.round(w * scale));
+    const nh = Math.max(1, Math.round(h * scale));
+    try {
+      const canvas = document.createElement("canvas");
+      canvas.width = nw;
+      canvas.height = nh;
+      const ctx = canvas.getContext("2d");
+      if (!ctx) continue;
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = "high";
+      ctx.drawImage(img, 0, 0, nw, nh);
+      resizedImages.set(img, canvas);
+      tex.image = canvas;
+      tex.needsUpdate = true;
+      if (typeof img.close === "function") {
+        toClose.add(img);
+      }
+      count++;
+    } catch {
+      // Leave original texture intact if offscreen drawImage fails
+    }
+  }
 
   for (const img of toClose) {
     try {

@@ -38,7 +38,7 @@ import { createFallingSectionBuildingMaterial } from "../shaders/buildingMateria
 export const NYD1_MAGIC = 0x4e594431; // 'NYD1'
 export const NYD1_STRIDE = 15; // [bin, cx, cz, halfW, halfD, cosRot, sinRot, baseY, topY, styleId, r01, g01, b01, chunkId, seed01]
 
-const MAX_DAMAGE_SPHERES = 24;
+const MAX_DAMAGE_SPHERES = 8;
 const MAX_COLLAPSE_SLOTS = 8;
 const MAX_FALLING_SECTIONS = 4;
 const FALLING_SECTION_MAX_VERTS = 108;
@@ -1402,6 +1402,16 @@ function sliceBuildingCrossSection(bs, cutY, chunkMeshes) {
 
 export function createBuildingDestructionSystem(options = {}) {
   let buildingMat = options.buildingMat || null;
+  let onChunkDamaged = typeof options.onChunkDamaged === "function" ? options.onChunkDamaged : null;
+  const upgradedChunkIds = new Set();
+  function setOnChunkDamaged(fn) {
+    onChunkDamaged = typeof fn === "function" ? fn : null;
+  }
+  function notifyChunkDamaged(chunkId) {
+    if (!Number.isFinite(chunkId) || upgradedChunkIds.has(chunkId)) return;
+    upgradedChunkIds.add(chunkId);
+    if (typeof onChunkDamaged === "function") onChunkDamaged(chunkId);
+  }
   let streetSystemRef = options.streetSystem || null;
   let explicitChunkMeshes = Array.isArray(options.buildingChunkMeshes) ? options.buildingChunkMeshes.slice() : null;
   let discoveredChunkMeshes = null;
@@ -2964,7 +2974,7 @@ export function createBuildingDestructionSystem(options = {}) {
   // Up to 8 active GPU toppling/collapsed slots synced into `uCollapseCenterHalf/RotY/Prog/Tilt[8]`
   const collapseSlots = [];
 
-  // Up to 24 active GPU breach/spall spheres synced into `uDamageSpheres[24]` & `uDamageMeta[24]`
+  // Up to 8 active GPU breach/spall spheres synced into `uDamageSpheres[8]` & `uDamageMeta[8]`
   // Each crater stores both pre-topple `(origX, origY, origZ)` and live world `(x, y, z)` for hole-with-tower sync!
   const craters = [];
 
@@ -3182,7 +3192,7 @@ export function createBuildingDestructionSystem(options = {}) {
     crossSectionMesh.visible = vCursor > 0;
   }
 
-  /** Synchronize `uDamageSpheres[24]`, `uDamageMeta[24]`, and `uCollapse*[8]` (including `uCollapseTilt` & `uCollapseCut`) */
+  /** Synchronize `uDamageSpheres[8]`, `uDamageMeta[8]`, and `uCollapse*[8]` (including `uCollapseTilt` & `uCollapseCut`) */
   function syncBuildingUniforms() {
     const u = buildingMat && buildingMat.userData && buildingMat.userData.uniforms;
     if (!u) return;
@@ -3197,6 +3207,7 @@ export function createBuildingDestructionSystem(options = {}) {
           const c = craters[i];
           spheres[i].set(c.x, c.y, c.z, c.radius);
           metas[i].set(c.intensity, c.seed, c.emberGlow, 0.0);
+          notifyChunkDamaged(c.chunkId);
         } else {
           spheres[i].set(0.0, -9999.0, 0.0, 0.0);
           metas[i].set(0.0, 0.0, 0.0, 0.0);
@@ -3215,6 +3226,7 @@ export function createBuildingDestructionSystem(options = {}) {
       const bs = collapseSlots[i];
       const needsSlot = !bs.isHero && (bs.cutActive || bs.state === "toppling" || bs.state === "collapsed");
       if (needsSlot && colSlot < MAX_COLLAPSE_SLOTS) {
+        notifyChunkDamaged(bs.chunkId);
         bs.shaderSlot = colSlot;
         if (centers && rots && progs) {
           centers[colSlot].set(bs.cx, bs.cz, bs.halfW, bs.halfD);
@@ -4750,7 +4762,7 @@ export function createBuildingDestructionSystem(options = {}) {
   }
 
   /**
-   * Register or deepen a clean shell-blast crater in `uDamageSpheres[24]` (ZERO sky-hole discard!).
+   * Register or deepen a clean shell-blast crater in `uDamageSpheres[8]` (ZERO sky-hole discard!).
    */
   function addOrDeepenCrater(idx, bs, hx, hy, hz, craterRad, intensity, emberGlow) {
     const bin = bBin[idx];
@@ -4787,6 +4799,7 @@ export function createBuildingDestructionSystem(options = {}) {
 
     const crater = {
       bin,
+      chunkId: bChunk[idx],
       origX: ox,
       origY: oy,
       origZ: oz,
@@ -7133,6 +7146,7 @@ export function createBuildingDestructionSystem(options = {}) {
     loadDestructBuffer,
     registerHeroLandmarks,
     setBuildingMaterial,
+    setOnChunkDamaged,
     setBuildingChunkMeshes,
     setStreetSystem,
     getCrossSectionOverhangAudit,
