@@ -143,18 +143,23 @@ export function createNYCWaterMaterial(isLake = false) {
         return totalSlope * vis * 0.16;
       }
 
-      // 6-Octave Pixel-Footprint-Filtered Harbor Swell + Wind Chop + Capillary Wave Normal (ZERO aliasing!)
+      // 6-Octave Pixel-Footprint-Filtered Harbor Swell + Wind Chop + Capillary Wave Normal (ZERO aliasing or checkerboards!)
       vec3 filteredWaveNormal(vec2 p, float t, float pixelScale, float rainVis, float waveScale) {
-        float a1 = 1.0 - smoothstep(10.0, 48.0, pixelScale);
-        float a2 = 1.0 - smoothstep(11.0, 52.0, pixelScale);
+        float a1 = 1.0 - smoothstep(5.5, 22.0, pixelScale);
+        float a2 = 1.0 - smoothstep(5.5, 22.0, pixelScale);
         float a3 = 1.0 - smoothstep(2.6, 13.0, pixelScale);
         float a4 = 1.0 - smoothstep(1.2, 5.5, pixelScale);
         float a5 = 1.0 - smoothstep(0.55, 2.4, pixelScale);
         float a6 = 1.0 - smoothstep(0.26, 1.15, pixelScale);
 
-        float ph1 = p.x * 0.068 + p.y * 0.034 + t * 0.92;
-        float ph2 = p.x * 0.044 - p.y * 0.082 + t * 0.74;
-        float ph3 = p.x * 0.19  - p.y * 0.14  - t * 1.38;
+        vec2 pw = p + vec2(
+          waterSmoothNoise(p * 0.0085),
+          waterSmoothNoise(p * 0.0085 + vec2(31.7, 14.3))
+        ) * 18.0;
+
+        float ph1 = pw.x * 0.059 + pw.y * 0.017 + t * 0.88;
+        float ph2 = pw.x * 0.023 - pw.y * 0.094 + t * 0.71;
+        float ph3 = pw.x * 0.19  - pw.y * 0.14  - t * 1.38;
         float ph4 = p.x * 0.39  + p.y * 0.33  + t * 1.78;
         float ph5 = p.x * 0.92  - p.y * 0.74  + t * 2.45;
         float ph6 = p.x * 1.85  + p.y * 1.48  - t * 3.10;

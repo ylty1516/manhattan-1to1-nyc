@@ -2177,6 +2177,7 @@ async function initApp() {
     { createRoadCraterSystem },
     { createCrisisSectorsSystem },
     { createTacticalUnitsSystem },
+    { createZombieHordeSystem },
     { createTacticalHud },
     { createPlayerVehicle },
     { createPlayerCharacter },
@@ -2211,6 +2212,7 @@ async function initApp() {
     import("./world/roadCraters.js"),
     import("./world/crisisSectors.js"),
     import("./world/tacticalUnits.js"),
+    import("./world/zombieHorde.js"),
     import("./ui/tacticalHud.js"),
     import("./world/playerVehicle.js"),
     import("./world/playerCharacter.js"),
@@ -2601,6 +2603,7 @@ async function initApp() {
   let tacticalBuildingMat = null;
   let tacticalMatReady = false;
   let tacticalUnits = null;
+  let zombieHorde = null;
   let tacticalHud = null;
   let tacticalOrderMode = ""; // "" | "artillery" | "barricade" | "clear"
   let legacyGtaEnabled = false;
@@ -3817,6 +3820,21 @@ async function initApp() {
   });
   cityRoot.add(tacticalUnits.group);
 
+  zombieHorde = createZombieHordeSystem({
+    sampleTerrain: terrain.sample,
+    resolveBuildingCollision: resolveTacticalBuildingCollision,
+    roadCraters,
+    buildingDestruction,
+    triggerBlastAudio: () => {
+      try {
+        drivingAudio.initOnGesture();
+        if (typeof drivingAudio.playExplosionSfx === "function") drivingAudio.playExplosionSfx(0.85);
+      } catch (_) {}
+    },
+  });
+  cityRoot.add(zombieHorde.group);
+  tacticalUnits.setZombieHorde(zombieHorde);
+
   function setTacticalOrder(nextOrder) {
     tacticalOrderMode = tacticalOrderMode === nextOrder ? "" : (nextOrder || "");
     if (tacticalOrderMode && demolitionMode) setDemolitionMode(false);
@@ -3838,6 +3856,7 @@ async function initApp() {
       setHour(s.hour, true);
     }
     tacticalUnits.deployToSector(s);
+    if (zombieHorde) zombieHorde.resetForSector(s);
     camCtrl.setTacticalPose(s.x, s.z, {
       yaw: s.yaw,
       pitch: s.pitch,
@@ -6524,7 +6543,12 @@ async function initApp() {
       } else if (act === "restore") {
         roadCraters.restoreAll();
         ManhattanGameAPI.restoreAll();
+        tacticalUnits.resetSquadHealth();
+        if (zombieHorde) zombieHorde.resetForSector(crisisSectors.getSector(crisisSectors.getActiveSectorId()));
       }
+    },
+    onNextWave: () => {
+      if (zombieHorde) zombieHorde.spawnNextWave();
     },
   });
 
@@ -7006,6 +7030,11 @@ async function initApp() {
         e.preventDefault();
         const tf = camCtrl.getTacticalFocus();
         tacticalUnits.summonChopperSupport(tf.x, tf.z);
+        return;
+      }
+      if (!e.repeat && (e.key === "n" || e.key === "N")) {
+        e.preventDefault();
+        if (zombieHorde) zombieHorde.spawnNextWave();
         return;
       }
     }
@@ -7924,8 +7953,14 @@ async function initApp() {
     roadCraters,
     crisisSectors,
     tacticalUnits,
+    zombieHorde,
     tacticalHud,
     enterCrisisSector,
+    triggerNextWave: () => (zombieHorde ? zombieHorde.spawnNextWave() : null),
+    getCombatStats: () => ({
+      horde: zombieHorde ? zombieHorde.getStats() : null,
+      units: tacticalUnits ? tacticalUnits.getCombatTelemetry() : null,
+    }),
     openStrategicMap: () => worldMapModal && worldMapModal.open(false),
     closeStrategicMap: () => worldMapModal && worldMapModal.close(),
     setTacticalMode: (on) => {
@@ -8634,7 +8669,16 @@ async function initApp() {
     if (elevatedHighways) elevatedHighways.update(nightFactor, elapsed);
     if (tunnelsSystem) tunnelsSystem.update(nightFactor, elapsed);
     crisisSectors.update(dt, elapsed, nightFactor, camera.position);
-    tacticalUnits.update(dt, elapsed);
+    if (zombieHorde && tacticalUnits) {
+      zombieHorde.update(
+        dt,
+        elapsed,
+        tacticalUnits.getSquadStates(),
+        tacticalUnits.getBarricades(),
+        crisisSectors.getSector(crisisSectors.getActiveSectorId())
+      );
+    }
+    tacticalUnits.update(dt, elapsed, nightFactor);
     updateTacticalRevealChunks();
     if (tacticalHud) {
       tacticalHud.update(
@@ -8642,7 +8686,8 @@ async function initApp() {
         crisisSectors,
         camera,
         drivingNow ? "drive" : onFootNow ? "character" : camCtrl.getMode(),
-        camCtrl.isTacticalAtlas()
+        camCtrl.isTacticalAtlas(),
+        zombieHorde
       );
     }
     if (natureSystem) {

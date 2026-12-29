@@ -159,8 +159,8 @@ export const CRISIS_SECTORS = Object.freeze([
     missionTagColor: "#f87171",
     threatZh: "极危",
     briefZh: "高架钢轨上仍有 1 号线列车往返运行，在桥下设立装甲检查站阻断北上感染。",
-    lat: 40.81928,
-    lon: -73.95941,
+    lat: 40.819487,
+    lon: -73.959030,
     yaw: -0.504,
     pitch: (56 * Math.PI) / 180,
     span: 156,
@@ -168,19 +168,19 @@ export const CRISIS_SECTORS = Object.freeze([
     weather: "neon_rain",
     pairedSectorId: "midtown_hospital",
     subwayLabel: "Subway 1 · 125 St Viaduct",
-    subwayOffset: [20, -18],
-    craterOffset: [-8, 12],
+    subwayOffset: [16, -14],
+    craterOffset: [-6, 10],
     wrecks: [
-      { ox: -14, oz: 18, rot: 0.55, kind: "sedan" },
-      { ox: 14, oz: 22, rot: -0.88, kind: "cab" },
+      { ox: -10, oz: 14, rot: 0.55, kind: "sedan" },
+      { ox: 12, oz: 18, rot: -0.88, kind: "cab" },
     ],
-    tents: [{ ox: -22, oz: -14, rot: -0.504 }],
+    tents: [{ ox: 18, oz: -8, rot: -0.504 }],
     helipad: null,
     barricades: [
-      { ox: 0, oz: 14, rot: 1.07 },
-      { ox: -10, oz: -8, rot: 1.07 },
+      { ox: -2, oz: 12, rot: 1.07 },
+      { ox: -8, oz: -8, rot: 1.07 },
     ],
-    strobeOffset: [2, 16],
+    strobeOffset: [2, 14],
   }),
 ].map((s) => {
   const p = latLonToLocal(s.lat, s.lon);
@@ -452,22 +452,151 @@ export function createCrisisSectorsSystem({ sampleTerrain, roadCraters } = {}) {
     sectorMeshes.set(s.id, { sector: s, mesh, geo });
   }
 
-  // Shared 1-DC Instanced Burning Wreck Fire + Red/Blue Police Strobe Halos
-  const haloGeo = new THREE.SphereGeometry(0.95, 8, 6);
-  const haloMat = new THREE.MeshBasicMaterial({
+  // Shared 1-DC Instanced Volumetric Crossed-Quad Wreck Flames (ZERO atan, ZERO fwidth, ZERO flat spheres!)
+  function createCrossedFlameGeo(w = 2.2, h = 2.8) {
+    const hw = w * 0.5;
+    const pos = new Float32Array([
+      // Quad A (XY)
+      -hw, 0, 0,  hw, 0, 0,  hw, h, 0,
+      -hw, 0, 0,  hw, h, 0, -hw, h, 0,
+      // Quad B (YZ)
+      0, 0, -hw,  0, 0, hw,  0, h, hw,
+      0, 0, -hw,  0, h, hw,  0, h, -hw,
+      // Quad C (diagonal 45 deg for rich 360 overhead silhouette!)
+      -hw * 0.707, 0, -hw * 0.707,  hw * 0.707, 0, hw * 0.707,  hw * 0.707, h, hw * 0.707,
+      -hw * 0.707, 0, -hw * 0.707,  hw * 0.707, h, hw * 0.707, -hw * 0.707, h, -hw * 0.707,
+    ]);
+    const uv = new Float32Array([
+      0, 0, 1, 0, 1, 1,  0, 0, 1, 1, 0, 1,
+      0, 0, 1, 0, 1, 1,  0, 0, 1, 1, 0, 1,
+      0, 0, 1, 0, 1, 1,  0, 0, 1, 1, 0, 1,
+    ]);
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+    geo.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
+    return geo;
+  }
+
+  function createSoftRadialTex(size = 64) {
+    const data = new Uint8Array(size * size * 4);
+    for (let y = 0; y < size; y++) {
+      for (let x = 0; x < size; x++) {
+        const dx = (x + 0.5) / (size * 0.5) - 1.0;
+        const dy = (y + 0.5) / (size * 0.5) - 1.0;
+        const r = Math.min(1.0, Math.hypot(dx, dy));
+        const glow = Math.pow(1.0 - r, 2.35);
+        const core = Math.pow(1.0 - Math.min(1.0, r * 2.2), 2.0) * 0.55;
+        const a = Math.min(1.0, glow + core);
+        const o = (y * size + x) * 4;
+        data[o] = 255; data[o + 1] = 255; data[o + 2] = 255;
+        data[o + 3] = Math.round(a * 255);
+      }
+    }
+    const tex = new THREE.DataTexture(data, size, size, THREE.RGBAFormat);
+    tex.needsUpdate = true;
+    return tex;
+  }
+
+  const fireGeo = createCrossedFlameGeo(2.3, 3.0);
+  const fireMat = new THREE.ShaderMaterial({
+    uniforms: {
+      uTime: { value: 0 },
+      uNightFactor: { value: 0 },
+    },
+    transparent: true,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+    side: THREE.DoubleSide,
+    vertexShader: /* glsl */ `
+      varying vec2 vUv;
+      varying float vSeed;
+      void main() {
+        vUv = uv;
+        vec4 worldOrigin = instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);
+        vSeed = fract(sin(dot(worldOrigin.xz, vec2(12.9898, 78.233))) * 43758.5453);
+        gl_Position = projectionMatrix * viewMatrix * modelMatrix * instanceMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform float uTime;
+      uniform float uNightFactor;
+      varying vec2 vUv;
+      varying float vSeed;
+
+      float fHash(vec2 p) {
+        vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+        p3 += dot(p3, p3.yzx + 33.33);
+        return fract((p3.x + p3.y) * p3.z);
+      }
+      float fNoise(vec2 p) {
+        vec2 i = floor(p);
+        vec2 f = fract(p);
+        vec2 u = f * f * (3.0 - 2.0 * f);
+        return mix(
+          mix(fHash(i), fHash(i + vec2(1.0, 0.0)), u.x),
+          mix(fHash(i + vec2(0.0, 1.0)), fHash(i + vec2(1.0, 1.0)), u.x),
+          u.y
+        );
+      }
+      void main() {
+        float t = uTime * 3.1 + vSeed * 25.0;
+        float cx = (vUv.x - 0.5) * 2.0;
+        float y = vUv.y;
+        float n1 = fNoise(vec2(cx * 2.8 + vSeed * 7.0, y * 3.2 - t));
+        float n2 = fNoise(vec2(cx * 5.6 - t * 0.35, y * 6.4 - t * 1.65));
+        float turb = n1 * 0.65 + n2 * 0.35;
+        float sway = (n1 - 0.5) * 0.42 * y;
+        float widthAtY = mix(0.86, 0.08, pow(max(y, 0.0), 0.72));
+        float radial = abs(cx + sway) / max(widthAtY, 0.05);
+        float shape = smoothstep(1.05, 0.22, radial + (turb - 0.48) * 0.62);
+        float vert = smoothstep(0.0, 0.10, y) * smoothstep(1.0, 0.22, y + turb * 0.22);
+        float alpha = clamp(shape * vert * 1.25, 0.0, 1.0);
+        // Rising hot ember flecks
+        float eGrid = fHash(floor(vec2(cx * 6.0 + 3.0, y * 10.0 - t * 2.2)));
+        float ember = step(0.965, eGrid) * smoothstep(0.2, 0.9, y) * (1.0 - smoothstep(0.65, 1.0, abs(cx)));
+        alpha = max(alpha, ember * 0.85);
+        if (alpha < 0.02) discard;
+
+        vec3 coreCol = vec3(1.55, 1.22, 0.45);
+        vec3 midCol = vec3(1.25, 0.46, 0.07);
+        vec3 tipCol = vec3(0.58, 0.10, 0.02);
+        float heat = clamp((1.0 - y) * 0.78 + (1.0 - radial) * 0.38 + (n2 - 0.5) * 0.25, 0.0, 1.0);
+        vec3 col = mix(tipCol, midCol, smoothstep(0.18, 0.56, heat));
+        col = mix(col, coreCol, smoothstep(0.58, 0.92, heat));
+        col = mix(col, vec3(1.6, 0.95, 0.32), ember);
+        col *= (0.85 + 0.45 * uNightFactor);
+        gl_FragColor = vec4(col, alpha * 0.88);
+      }
+    `,
+  });
+  const fireMesh = new THREE.InstancedMesh(fireGeo, fireMat, Math.max(1, fireAnchors.length));
+  fireMesh.name = "CrisisSector_VolumetricFires";
+  fireMesh.castShadow = false;
+  fireMesh.receiveShadow = false;
+  fireMesh.frustumCulled = false;
+  fireMesh.renderOrder = 8;
+  group.add(fireMesh);
+
+  // Shared 1-DC Instanced Soft Radial Police Strobe Sprites (horizontal + crossed glow -> 0 flat octagons!)
+  const strobeTex = createSoftRadialTex(64);
+  const strobeGeo = createCrossedFlameGeo(2.6, 2.6);
+  strobeGeo.translate(0, -1.3, 0);
+  const strobeMat = new THREE.MeshBasicMaterial({
+    map: strobeTex,
     color: 0xffffff,
     transparent: true,
-    opacity: 0.78,
+    opacity: 0.92,
     blending: THREE.AdditiveBlending,
     depthWrite: false,
+    side: THREE.DoubleSide,
   });
-  const totalHalos = fireAnchors.length * 2 + strobeAnchors.length * 2;
-  const haloMesh = new THREE.InstancedMesh(haloGeo, haloMat, Math.max(1, totalHalos));
-  haloMesh.name = "CrisisSector_FireAndStrobes";
-  haloMesh.castShadow = false;
-  haloMesh.receiveShadow = false;
-  haloMesh.frustumCulled = false;
-  group.add(haloMesh);
+  const strobeMesh = new THREE.InstancedMesh(strobeGeo, strobeMat, Math.max(1, strobeAnchors.length * 2));
+  strobeMesh.name = "CrisisSector_PoliceStrobes";
+  strobeMesh.castShadow = false;
+  strobeMesh.receiveShadow = false;
+  strobeMesh.frustumCulled = false;
+  strobeMesh.renderOrder = 9;
+  group.add(strobeMesh);
 
   // Shared 1-DC Instanced Rising Dark Smoke Plumes above Burning Wrecks
   const SMOKE_PER_FIRE = 5;
@@ -497,8 +626,11 @@ export function createCrisisSectorsSystem({ sampleTerrain, roadCraters } = {}) {
     envMapIntensity: 1.0,
   });
 
-  // Track 1: Harlem Riverside Drive 125th St Steel Arch Viaduct (y = +20.7m!)
-  const harlemP = latLonToLocal(40.81928, -73.95941);
+  // Track 1: Harlem Riverside Drive 125th St Steel Arch Viaduct (exact centerline y = 25.71m!)
+  const harlemP0 = [2031.78, -7532.19];
+  const harlemPMid = [2214.89, -7865.65];
+  const harlemP1 = [2450.49, -8138.97];
+  const harlemTrackAngle = Math.atan2(harlemP1[0] - harlemP0[0], harlemP1[1] - harlemP0[1]);
   const trainHarlem = new THREE.Mesh(trainGeo, trainMat);
   trainHarlem.name = "MTA_Elevated_Train_Harlem125";
   trainHarlem.castShadow = false;
@@ -555,52 +687,46 @@ export function createCrisisSectorsSystem({ sampleTerrain, roadCraters } = {}) {
       entry.mesh.visible = d < 950;
     }
 
-    // Update burning wreck fire flicker & red/blue police strobe halos
-    let hIdx = 0;
+    // Update volumetric burning wreck flames + soft radial red/blue police strobes
+    fireMat.uniforms.uTime.value = t;
+    fireMat.uniforms.uNightFactor.value = nf;
     for (let i = 0; i < fireAnchors.length; i++) {
       const f = fireAnchors[i];
       const vis = f.sectorId === activeSectorId || (cameraPos && Math.hypot(cameraPos.x - f.x, cameraPos.z - f.z) < 750);
-      const flick = 0.8 + 0.35 * Math.sin(t * 11.3 + i * 2.1) + 0.15 * Math.cos(t * 19.7 + i * 0.9);
-      const s = vis ? (0.85 + 0.25 * nf) * flick : 0.0001;
-      _pos.set(f.x, f.y + 0.15, f.z);
-      _scl.set(s * 0.95, s * 1.35, s * 0.95);
+      const flick = 0.92 + 0.16 * Math.sin(t * 9.3 + i * 2.1);
+      const sx = vis ? 1.05 * flick : 0.0001;
+      const sy = vis ? (1.05 + 0.18 * nf) * flick : 0.0001;
+      _pos.set(f.x, f.y - 0.15, f.z);
+      _scl.set(sx, sy, sx);
       _mat.compose(_pos, _quat, _scl);
-      haloMesh.setMatrixAt(hIdx, _mat);
-      _col.setHex(0xff6b1a).multiplyScalar(0.95 + 0.65 * nf);
-      haloMesh.setColorAt(hIdx, _col);
-      hIdx++;
-
-      _pos.set(f.x, f.y + 0.45, f.z);
-      _scl.set(s * 1.8, s * 0.65, s * 1.8);
-      _mat.compose(_pos, _quat, _scl);
-      haloMesh.setMatrixAt(hIdx, _mat);
-      _col.setHex(0xff3d08).multiplyScalar(0.55 + 0.45 * nf);
-      haloMesh.setColorAt(hIdx, _col);
-      hIdx++;
+      fireMesh.setMatrixAt(i, _mat);
     }
+    fireMesh.instanceMatrix.needsUpdate = true;
+
+    let stIdx = 0;
     for (let i = 0; i < strobeAnchors.length; i++) {
       const st = strobeAnchors[i];
       const vis = st.sectorId === activeSectorId || (cameraPos && Math.hypot(cameraPos.x - st.x, cameraPos.z - st.z) < 750);
-      const redOn = Math.sin(t * 12.0 + i) > 0;
-      const baseS = vis ? (1.05 + 0.65 * nf) : 0.0001;
-      _pos.set(st.x - 1.1, st.y, st.z);
-      _scl.setScalar(redOn ? baseS : baseS * 0.18);
+      const redOn = Math.sin(t * 11.5 + i) > 0;
+      const baseS = vis ? (0.95 + 0.55 * nf) : 0.0001;
+      _pos.set(st.x - 1.15, st.y, st.z);
+      _scl.setScalar(redOn ? baseS : baseS * 0.22);
       _mat.compose(_pos, _quat, _scl);
-      haloMesh.setMatrixAt(hIdx, _mat);
-      _col.setHex(0xff1e2d).multiplyScalar(redOn ? 1.5 : 0.25);
-      haloMesh.setColorAt(hIdx, _col);
-      hIdx++;
+      strobeMesh.setMatrixAt(stIdx, _mat);
+      _col.setHex(0xff1e2d).multiplyScalar(redOn ? 1.55 : 0.22);
+      strobeMesh.setColorAt(stIdx, _col);
+      stIdx++;
 
-      _pos.set(st.x + 1.1, st.y, st.z);
-      _scl.setScalar(!redOn ? baseS : baseS * 0.18);
+      _pos.set(st.x + 1.15, st.y, st.z);
+      _scl.setScalar(!redOn ? baseS : baseS * 0.22);
       _mat.compose(_pos, _quat, _scl);
-      haloMesh.setMatrixAt(hIdx, _mat);
-      _col.setHex(0x1f82ff).multiplyScalar(!redOn ? 1.5 : 0.25);
-      haloMesh.setColorAt(hIdx, _col);
-      hIdx++;
+      strobeMesh.setMatrixAt(stIdx, _mat);
+      _col.setHex(0x1f82ff).multiplyScalar(!redOn ? 1.55 : 0.22);
+      strobeMesh.setColorAt(stIdx, _col);
+      stIdx++;
     }
-    haloMesh.instanceMatrix.needsUpdate = true;
-    if (haloMesh.instanceColor) haloMesh.instanceColor.needsUpdate = true;
+    strobeMesh.instanceMatrix.needsUpdate = true;
+    if (strobeMesh.instanceColor) strobeMesh.instanceColor.needsUpdate = true;
 
     // Update rising dark smoke plumes above active burning wrecks
     let smIdx = 0;
@@ -624,13 +750,12 @@ export function createCrisisSectorsSystem({ sampleTerrain, roadCraters } = {}) {
     }
     smokeMesh.instanceMatrix.needsUpdate = true;
 
-    // Animate Harlem 125th St elevated 3-car MTA train (12 m/s looping along Riverside Steel Arch Viaduct!)
-    const hLoop = ((t * 12.0 + 140) % 340) - 170;
-    const hAngle = -0.504; // aligned to Riverside/Broadway N-S axis
-    const tx = harlemP.x + Math.sin(hAngle) * hLoop;
-    const tz = harlemP.z + Math.cos(hAngle) * hLoop;
-    trainHarlem.position.set(tx, 22.8, tz);
-    trainHarlem.rotation.y = hAngle;
+    // Animate Harlem 125th St elevated 3-car MTA train strictly ON DECK (y = 25.85m above 25.71m viaduct!)
+    const hLoop = ((t * 12.5 + 80) % 240) - 120;
+    const tx = harlemPMid[0] + Math.sin(harlemTrackAngle) * hLoop;
+    const tz = harlemPMid[1] + Math.cos(harlemTrackAngle) * hLoop;
+    trainHarlem.position.set(tx, 25.85, tz);
+    trainHarlem.rotation.y = harlemTrackAngle;
 
     // Animate Manhattan Bridge rail-deck MTA train
     const bFrac = 0.5 + 0.42 * Math.sin(t * 0.085);
@@ -647,8 +772,11 @@ export function createCrisisSectorsSystem({ sampleTerrain, roadCraters } = {}) {
     }
     sectorMeshes.clear();
     propMat.dispose();
-    haloGeo.dispose();
-    haloMat.dispose();
+    fireGeo.dispose();
+    fireMat.dispose();
+    strobeGeo.dispose();
+    strobeMat.dispose();
+    strobeTex.dispose();
     smokeGeo.dispose();
     smokeMat.dispose();
     trainGeo.dispose();

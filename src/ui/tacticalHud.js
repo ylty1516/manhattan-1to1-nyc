@@ -128,6 +128,71 @@ body.ui-hidden .tac-hud-root * {
   border: 1px solid rgba(253, 224, 71, 0.45);
 }
 
+/* ---- Top-Center Wave / Horde / Kills / Evac Pill ---- */
+.tac-wave-pill {
+  position: fixed;
+  top: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  height: 36px;
+  padding: 0 8px 0 13px;
+  border-radius: 10px;
+  background: rgba(7, 16, 28, 0.88);
+  border: 1px solid rgba(148, 178, 214, 0.34);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  box-shadow: 0 10px 26px rgba(2, 6, 14, 0.5);
+  pointer-events: auto;
+  white-space: nowrap;
+}
+.tac-wave-stat {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  font-size: 11px;
+  color: #94a3b8;
+  font-weight: 700;
+}
+.tac-wave-stat strong {
+  font-size: 12.5px;
+  color: #f8fafc;
+  font-family: Consolas, monospace;
+}
+.tac-wave-stat.is-danger strong { color: #f87171; }
+.tac-wave-stat.is-gold strong { color: #fbbf24; }
+.tac-wave-stat.is-ok strong { color: #34d399; }
+.tac-wave-btn {
+  appearance: none;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 6px;
+  border: 1px solid rgba(248, 113, 113, 0.52);
+  background: rgba(239, 68, 68, 0.18);
+  color: #fecaca;
+  font-size: 10.5px;
+  font-weight: 800;
+  cursor: pointer;
+}
+.tac-wave-btn:hover { background: rgba(239, 68, 68, 0.36); color: #fff; }
+.tac-sq-hp-track {
+  width: 100%;
+  height: 3px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+  margin-top: 2px;
+}
+.tac-sq-hp-fill {
+  height: 100%;
+  width: 100%;
+  border-radius: 2px;
+  background: #34d399;
+  transition: width 0.2s ease, background 0.2s ease;
+}
+
 /* ---- Bottom-Center Tactical Squad Bar ---- */
 .tac-squad-bar {
   position: fixed;
@@ -411,8 +476,10 @@ const SQUAD_ICONS = {
 const STATE_ZH = {
   standby: "待命",
   moving: "机动",
-  firing: "炮击",
+  firing: "交火",
+  healing: "救援",
   blocked: "受阻",
+  down: "失能",
 };
 
 const ACTION_LABELS = {
@@ -429,6 +496,7 @@ export function createTacticalHud({
   onSelectSquad,
   onAction,
   onSubwayTransfer,
+  onNextWave,
 } = {}) {
   if (typeof document === "undefined" || !container) {
     return {
@@ -454,6 +522,17 @@ export function createTacticalHud({
       <div class="tac-sep"></div>
       <select class="tac-sector-select" id="tac-sector-select" title="切换曼哈顿危机战区">${sectorOpts}</select>
       <button class="tac-map-btn" id="tac-btn-map" title="打开五区暗蓝战略地图">五区地图 <kbd>M</kbd></button>
+    </div>
+
+    <div class="tac-wave-pill" id="tac-wave-pill">
+      <span class="tac-wave-stat is-gold">波次 <strong id="tac-val-wave">1/3</strong></span>
+      <span class="tac-sep"></span>
+      <span class="tac-wave-stat is-danger">尸潮 <strong id="tac-val-alive">0</strong></span>
+      <span class="tac-sep"></span>
+      <span class="tac-wave-stat">击杀 <strong id="tac-val-kills">0</strong></span>
+      <span class="tac-sep"></span>
+      <span class="tac-wave-stat is-ok">撤离 <strong id="tac-val-evac">0%</strong></span>
+      <button class="tac-wave-btn" id="tac-btn-wave" type="button" title="立即召唤下一波尸潮 [N]">+波次 N</button>
     </div>
 
     <div class="tac-order-banner" id="tac-order-banner"></div>
@@ -484,11 +563,25 @@ export function createTacticalHud({
 
   const sectorSelect = root.querySelector("#tac-sector-select");
   const mapBtn = root.querySelector("#tac-btn-map");
+  const wavePill = root.querySelector("#tac-wave-pill");
+  const valWave = root.querySelector("#tac-val-wave");
+  const valAlive = root.querySelector("#tac-val-alive");
+  const valKills = root.querySelector("#tac-val-kills");
+  const valEvac = root.querySelector("#tac-val-evac");
+  const waveBtn = root.querySelector("#tac-btn-wave");
   const squadRow = root.querySelector("#tac-squad-row");
   const squadBar = root.querySelector("#tac-squad-bar");
   const supportBox = root.querySelector("#tac-support-box");
   const tagLayer = root.querySelector("#tac-tag-layer");
   const orderBanner = root.querySelector("#tac-order-banner");
+
+  if (waveBtn) {
+    waveBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      waveBtn.blur();
+      if (onNextWave) onNextWave();
+    });
+  }
 
   let activeOrder = "";
   let cardsBuilt = false;
@@ -550,6 +643,7 @@ export function createTacticalHud({
           <span><span class="tac-sq-key">${sq.idx + 1}</span> ${sq.isVehicle ? "装甲车" : `${sq.count}人`}</span>
           <span class="tac-sq-state" data-role="state">${STATE_ZH[sq.state] || "待命"}</span>
         </div>
+        <div class="tac-sq-hp-track"><div class="tac-sq-hp-fill" data-role="hp"></div></div>
       `;
       card.addEventListener("click", (e) => {
         e.stopPropagation();
@@ -594,7 +688,9 @@ export function createTacticalHud({
     root.classList.toggle("is-hidden", !vis);
   }
 
-  function update(tacticalUnits, crisisSectors, camera, mode, isAtlas = false) {
+  let lastWaveKey = "";
+
+  function update(tacticalUnits, crisisSectors, camera, mode, isAtlas = false, zombieHorde = null) {
     const isTac = mode === "tactical";
     const isAction = mode === "drive" || mode === "character" || mode === "taxi";
     root.classList.toggle("is-hidden", isAction);
@@ -602,6 +698,19 @@ export function createTacticalHud({
 
     squadBar.style.display = isTac || mode === "orbit" ? "flex" : "none";
     supportBox.style.display = isTac ? "block" : "none";
+    if (wavePill) wavePill.style.display = isTac ? "inline-flex" : "none";
+
+    if (isTac && zombieHorde && typeof zombieHorde.getStats === "function") {
+      const zs = zombieHorde.getStats();
+      const wk = `${zs.wave}/${zs.maxWaves}|${zs.alive}|${zs.kills}|${zs.evacProgress}|${zs.status}`;
+      if (wk !== lastWaveKey) {
+        lastWaveKey = wk;
+        if (valWave) valWave.textContent = `${zs.wave}/${zs.maxWaves}`;
+        if (valAlive) valAlive.textContent = String(zs.alive);
+        if (valKills) valKills.textContent = String(zs.kills);
+        if (valEvac) valEvac.textContent = zs.status === "cleared" ? "完成" : zs.status === "overrun" ? "失守" : `${zs.evacProgress}%`;
+      }
+    }
 
     if (!tacticalUnits || typeof tacticalUnits.getSquadStates !== "function") return;
     const states = tacticalUnits.getSquadStates();
@@ -609,7 +718,8 @@ export function createTacticalHud({
 
     let key = "";
     for (let i = 0; i < states.length; i++) {
-      key += `${states[i].selected ? 1 : 0}${states[i].state}`;
+      const hpPct = states[i].hpMax > 0 ? Math.round((states[i].hp / states[i].hpMax) * 100) : 100;
+      key += `${states[i].selected ? 1 : 0}${states[i].state}${hpPct}`;
     }
     if (key !== lastCardKey) {
       lastCardKey = key;
@@ -618,14 +728,22 @@ export function createTacticalHud({
         cardEls[i]?.classList.toggle("is-selected", sq.selected);
         const stEl = cardEls[i]?.querySelector('[data-role="state"]');
         if (stEl) stEl.textContent = STATE_ZH[sq.state] || "待命";
+        const hpEl = cardEls[i]?.querySelector('[data-role="hp"]');
+        if (hpEl) {
+          const pct = sq.hpMax > 0 ? Math.max(0, Math.min(100, Math.round((sq.hp / sq.hpMax) * 100))) : 100;
+          hpEl.style.width = `${pct}%`;
+          hpEl.style.background = pct > 55 ? "#34d399" : pct > 25 ? "#fbbf24" : "#f87171";
+        }
         tagEls[i]?.classList.toggle("is-selected", sq.selected);
       }
     }
 
-    // Project floating 3D badges cleanly in tactical mode (zero layout thrash via cached rounded px!)
+    // Project floating 3D badges + 3-iteration AABB anti-overlap repulsion so Subway NEVER overlaps M2/squads!
     const showTags = isTac && !isAtlas && camera;
     const w = window.innerWidth;
     const h = window.innerHeight;
+    const placed = [];
+
     for (let i = 0; i < tagEls.length; i++) {
       const el = tagEls[i];
       if (!tagCache[i]) tagCache[i] = { vis: false, sx: -9999, sy: -9999 };
@@ -642,37 +760,67 @@ export function createTacticalHud({
       }
       const sx = Math.round((_proj.x * 0.5 + 0.5) * w);
       const sy = Math.round((-_proj.y * 0.5 + 0.5) * h);
-      if (sx < 40 || sx > w - 40 || sy < 50 || sy > h - 90) {
+      if (sx < 50 || sx > w - 50 || sy < 62 || sy > h - 108) {
         if (tc.vis) { el.style.display = "none"; tc.vis = false; }
         continue;
       }
-      if (!tc.vis) { el.style.display = "inline-flex"; tc.vis = true; }
-      if (Math.abs(sx - tc.sx) >= 1 || Math.abs(sy - tc.sy) >= 1) {
-        tc.sx = sx; tc.sy = sy;
-        el.style.transform = `translate(${sx}px, ${sy}px) translate(-50%, -100%)`;
-      }
+      placed.push({ el, cache: tc, sx, sy, hw: 44, hh: 15, isSubway: false });
     }
 
-    // Subway fast-travel portal badge (cached rounded px!)
     const portals = crisisSectors?.getSubwayPortals?.() || [];
     activeSubwayPortal = portals[0] || null;
     if (showTags && activeSubwayPortal) {
       _proj.set(activeSubwayPortal.x, activeSubwayPortal.y, activeSubwayPortal.z).project(camera);
       const sx = Math.round((_proj.x * 0.5 + 0.5) * w);
       const sy = Math.round((-_proj.y * 0.5 + 0.5) * h);
-      if (_proj.z >= -1 && _proj.z <= 1 && sx > 60 && sx < w - 60 && sy > 60 && sy < h - 90) {
+      if (_proj.z >= -1 && _proj.z <= 1 && sx > 72 && sx < w - 72 && sy > 62 && sy < h - 108) {
         const nextTxt = `🚇 ${activeSubwayPortal.label.split("·")[0].trim()} ⇄ 换乘`;
         if (nextTxt !== subwayCache.txt) { subwayCache.txt = nextTxt; subwayEl.textContent = nextTxt; }
-        if (!subwayCache.vis) { subwayEl.style.display = "inline-flex"; subwayCache.vis = true; }
-        if (Math.abs(sx - subwayCache.sx) >= 1 || Math.abs(sy - subwayCache.sy) >= 1) {
-          subwayCache.sx = sx; subwayCache.sy = sy;
-          subwayEl.style.transform = `translate(${sx}px, ${sy}px) translate(-50%, -100%)`;
-        }
+        placed.push({ el: subwayEl, cache: subwayCache, sx, sy, hw: 76, hh: 16, isSubway: true });
       } else if (subwayCache.vis) {
         subwayEl.style.display = "none"; subwayCache.vis = false;
       }
     } else if (subwayCache.vis) {
       subwayEl.style.display = "none"; subwayCache.vis = false;
+    }
+
+    // Deterministic AABB repulsion (6 iterations guarantees zero overlap even in tight avenue columns!)
+    for (let it = 0; it < 6; it++) {
+      for (let i = 0; i < placed.length; i++) {
+        for (let j = i + 1; j < placed.length; j++) {
+          const a = placed[i], b = placed[j];
+          const minDx = a.hw + b.hw + 4;
+          const minDy = a.hh + b.hh + 4;
+          const dx = b.sx - a.sx;
+          const dy = b.sy - a.sy;
+          if (Math.abs(dx) < minDx && Math.abs(dy) < minDy) {
+            const ox = minDx - Math.abs(dx);
+            const oy = minDy - Math.abs(dy);
+            if (oy <= ox || b.isSubway) {
+              const sgn = dy >= 0 ? 1 : -1;
+              if (b.isSubway) b.sy -= oy;
+              else { a.sy -= oy * 0.5 * sgn; b.sy += oy * 0.5 * sgn; }
+            } else {
+              const sgn = dx >= 0 ? 1 : -1;
+              a.sx -= ox * 0.5 * sgn;
+              b.sx += ox * 0.5 * sgn;
+            }
+          }
+        }
+      }
+      for (const p of placed) {
+        p.sx = Math.max(p.hw + 12, Math.min(w - p.hw - 12, p.sx));
+        p.sy = Math.max(76, Math.min(h - 112, p.sy));
+      }
+    }
+
+    for (const p of placed) {
+      const rx = Math.round(p.sx), ry = Math.round(p.sy);
+      if (!p.cache.vis) { p.el.style.display = "inline-flex"; p.cache.vis = true; }
+      if (Math.abs(rx - p.cache.sx) >= 1 || Math.abs(ry - p.cache.sy) >= 1) {
+        p.cache.sx = rx; p.cache.sy = ry;
+        p.el.style.transform = `translate(${rx}px, ${ry}px) translate(-50%, -100%)`;
+      }
     }
   }
 

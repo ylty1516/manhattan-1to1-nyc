@@ -131,6 +131,9 @@ function buildM1Abrams(mat, unitScale = 1.12) {
     }
     g.box(1.55 * s, 1.46, 0, 0.90, 0.14, 7.14, C_TAN);
     g.box(1.47 * s, 1.40, 3.50, 0.42, 0.29, 0.16, 0xfff3d0);
+    // Front tow-hook lugs & heavy rubber mud flaps
+    g.box(0.88 * s, 0.92, 3.56, 0.24, 0.20, 0.30, C_CHARCOAL);
+    g.box(1.48 * s, 0.72, 3.56, 0.86, 0.44, 0.08, C_BLACK);
   }
   g.box(0, 1.04, 0, 3.40, 0.98, 6.81, C_TAN);
   g.box(0, 1.46, 2.70, 2.81, 0.47, 1.82, C_TAN, 0.22);
@@ -145,13 +148,26 @@ function buildM1Abrams(mat, unitScale = 1.12) {
   const tg = new ModelGeo();
   tg.drum(0, 1.62, 0, 1.53, 0.41, C_GREEN, 12);
   tg.box(0, 2.13, -0.46, 3.28, 0.93, 3.46, C_TAN);
+  // Turret rear bustle stowage rack & bars
+  tg.box(0, 2.02, -2.52, 2.94, 0.10, 0.68, C_CHARCOAL);
+  for (const s of [-1, 1]) tg.box(s * 1.44, 2.28, -2.52, 0.08, 0.56, 0.68, C_STEEL);
+  tg.box(0, 2.52, -2.84, 2.96, 0.08, 0.08, C_STEEL);
+  tg.box(-0.75, 2.24, -2.52, 0.92, 0.34, 0.52, C_GREEN);
+  tg.box(0.82, 2.22, -2.52, 0.78, 0.30, 0.46, C_TAN_DARK);
   for (const s of [-1, 1]) {
     tg.box(s * 0.99, 2.06, 1.29, 1.28, 0.78, 1.10, C_TAN, 0.21, s * 0.32);
     tg.drum(s * 0.826, 2.71, 0.069, 0.46, 0.25, C_GREEN, 10);
     tg.box(s * 1.35, 2.60, -1.0, 0.54, 0.50, 1.74, C_GREEN);
     tg.box(s * 1.42, 3.48, -1.55, 0.048, 2.0, 0.048, C_BLACK);
     tg.box(s * 1.65, 2.17, 0.23, 0.05, 0.349, 0.64, C_PALE);
+    // Twin 4-tube smoke grenade discharger racks on cheek armor
+    for (let st = 0; st < 4; st++) {
+      tg.drum(s * 1.56, 2.18 + (st % 2) * 0.16, 1.05 + Math.floor(st / 2) * 0.18, 0.068, 0.32, C_CHARCOAL, 6, 1.0, 0.95, s * 0.28);
+    }
   }
+  // Commander CITV independent thermal sight pod
+  tg.drum(-0.62, 2.88, 0.82, 0.24, 0.38, C_TAN_DARK, 8);
+  tg.box(-0.62, 2.94, 0.98, 0.22, 0.16, 0.12, 0x102230);
   tg.box(0.82, 3.0, 0.09, 0.21, 0.48, 0.38, C_CHARCOAL);
   tg.box(0.82, 3.22, 0.70, 0.142, 0.15, 1.68, C_BLACK);
   const turretBase = new THREE.Mesh(tg.toGeometry(unitScale), mat);
@@ -200,7 +216,11 @@ function buildM2Bradley(mat, unitScale = 1.12) {
     }
     g.box(k * 1.52, 1.75, 0, 0.54, 0.14, 5.99, C_DRAB);
     g.box(k * 1.24, 1.43, 3.25, 0.43, 0.21, 0.13, 0xfff3d0);
+    // Spare track pads along upper hull sponsons
+    for (let i = 0; i < 4; i++) g.box(k * 1.52, 1.91, -2.22 + i * 0.67, 0.28, 0.18, 0.49, C_BLACK);
   }
+  // Engine deck louver cooling strips
+  for (let i = 0; i < 8; i++) g.box(-0.69, 1.91, 1.03 + i * 0.13, 0.95, 0.072, 0.068, C_CHARCOAL);
   g.box(0, 1.86, -1.97, 1.64, 0.14, 1.65, C_GREEN);
   const hullMesh = new THREE.Mesh(g.toGeometry(unitScale), mat);
   hullMesh.castShadow = true;
@@ -211,16 +231,39 @@ function buildM2Bradley(mat, unitScale = 1.12) {
   const tg = new ModelGeo();
   tg.drum(0, 2.11, -0.11, 1.32, 0.64, C_GREEN, 8, 0.86);
   tg.box(0, 2.49, -0.31, 1.95, 0.56, 1.63, C_DRAB);
+  // Dual TOW missile launcher pod with red tube caps & hinge arm
   tg.box(-1.06, 2.55, -0.01, 0.73, 0.72, 1.39, C_GREEN);
+  tg.drum(-1.22, 2.66, 0.70, 0.12, 0.10, C_RED, 8, 1.0, Math.PI * 0.5);
+  tg.drum(-0.90, 2.66, 0.70, 0.12, 0.10, C_RED, 8, 1.0, Math.PI * 0.5);
+  tg.box(-0.74, 2.48, -0.02, 0.24, 0.26, 0.48, C_CHARCOAL);
+  // Commander optics cupola
   tg.drum(0.48, 2.97, -0.37, 0.42, 0.36, C_GREEN, 8);
-  tg.box(0, 2.54, 1.36, 0.32, 0.33, 1.94, C_CHARCOAL);
-  tg.box(0, 2.54, 2.82, 0.14, 0.14, 1.27, C_BLACK);
+  tg.box(0.48, 2.96, 0.0, 0.26, 0.16, 0.14, 0x102230);
+  tg.box(0, 2.54, 1.06, 0.36, 0.36, 1.24, C_CHARCOAL);
   tg.box(0.88, 3.55, -1.05, 0.042, 2.64, 0.042, C_STEEL);
   const tMesh = new THREE.Mesh(tg.toGeometry(unitScale), mat);
   tMesh.castShadow = true;
   turret.add(tMesh);
+
+  // Separate recoiling 25mm M242 Bushmaster cannon barrel + muzzle flash
+  const barrel = new THREE.Group();
+  const bg = new ModelGeo();
+  bg.drum(0, 2.54, 2.45, 0.085, 1.85, C_BLACK, 8, 0.85, Math.PI * 0.5);
+  bg.drum(0, 2.54, 3.38, 0.11, 0.22, C_CHARCOAL, 8, 1.0, Math.PI * 0.5);
+  const bMesh = new THREE.Mesh(bg.toGeometry(unitScale), mat);
+  bMesh.castShadow = true;
+  barrel.add(bMesh);
+  const flash = new THREE.Mesh(
+    new THREE.SphereGeometry(0.55 * unitScale, 6, 5),
+    new THREE.MeshBasicMaterial({ color: 0xffc857, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false })
+  );
+  flash.position.set(0, 2.54 * unitScale, 3.58 * unitScale);
+  flash.visible = false;
+  barrel.add(flash);
+  turret.add(barrel);
+
   root.add(turret);
-  return { root, turret };
+  return { root, turret, barrel, flash };
 }
 
 // ---- Build Tactical NYPD Cruiser & FDNY/EMS Ambulance ----
@@ -309,19 +352,29 @@ function buildSoldierGeometry(role, unitScale = 1.24) {
   return g.toGeometry(unitScale);
 }
 
-// ---- Build GPT Tactical Chopper (`models.gd` chopper) ----
+// ---- Build Upgraded UH-60 Black Hawk Tactical Chopper ----
 function buildChopper(mat, unitScale = 1.08) {
   const root = new THREE.Group();
   root.name = "Unit_Rescue_Chopper";
   const g = new ModelGeo();
   g.box(0, 0, -0.7, 2.58, 2.20, 6.90, C_GREEN);
-  g.box(0, 0, 2.72, 2.46, 1.85, 2.36, C_CHARCOAL, -0.33);
-  g.box(0, -0.65, 3.49, 2.15, 0.94, 1.83, C_GREEN);
+  // Tapered radar nosecone + angled cockpit glazing frame
+  g.box(0, 0.08, 2.65, 2.42, 1.72, 2.22, 0x1e2c3a, -0.36);
+  g.box(0, 0.05, 2.74, 0.14, 1.76, 2.26, C_GREEN, -0.36);
+  g.box(0, -0.58, 3.85, 1.85, 0.86, 1.65, C_GREEN, 0.14);
+  g.box(0, -0.68, 4.72, 1.15, 0.56, 0.72, C_CHARCOAL);
   g.box(0, 0, -6.7, 0.80, 0.71, 7.50, C_GREEN, 0.13);
   g.box(0, 0.95, -10.0, 0.29, 2.50, 1.13, C_GREEN, -0.50);
+  // Horizontal tailplane stabilizer
+  g.box(0, -0.22, -9.85, 3.85, 0.18, 0.82, C_GREEN);
   for (const s of [-1, 1]) {
     g.box(s * 2.16, -0.44, 0, 2.10, 0.23, 1.69, C_GREEN);
     g.box(s * 2.53, -0.75, 0, 0.76, 0.67, 2.16, C_CHARCOAL);
+    // Twin upper turbine nacelles + exhaust ports
+    g.drum(s * 0.92, 1.18, 0.25, 0.44, 3.25, C_CHARCOAL, 8, 0.88, Math.PI * 0.5);
+    g.drum(s * 0.92, 1.18, -1.45, 0.34, 0.45, C_BLACK, 8, 1.0, Math.PI * 0.5);
+    // Side door gunner barrels
+    g.box(s * 1.56, -0.18, 1.05, 0.12, 0.12, 1.25, C_BLACK, 0.25, s * 0.45);
     g.box(s * 1.38, 0.19, -1.0, 0.17, 1.18, 3.31, C_CHARCOAL);
     g.box(s * 1.58, -1.30, 0.43, 0.22, 1.23, 0.23, C_STEEL);
     g.box(s * 1.58, -1.90, 0.43, 0.40, 0.58, 0.64, C_BLACK);
@@ -336,7 +389,34 @@ function buildChopper(mat, unitScale = 1.08) {
   const rotor = new THREE.Mesh(rg.toGeometry(unitScale), mat);
   rotor.position.y = 2.0 * unitScale;
   root.add(rotor);
-  return { root, rotor };
+
+  // Independent spinning 4-blade tail rotor
+  const trg = new ModelGeo();
+  for (let i = 0; i < 2; i++) trg.box(0, 0, 0, 0.08, 2.8, 0.22, C_BLACK, i * Math.PI * 0.5, 0, 0);
+  const tailRotor = new THREE.Mesh(trg.toGeometry(unitScale), mat);
+  tailRotor.position.set(0.32 * unitScale, 1.48 * unitScale, -10.35 * unitScale);
+  root.add(tailRotor);
+
+  // Subtle dusk/night searchlight cone (additive, depthWrite=false, castShadow=false)
+  const beamGeo = new THREE.ConeGeometry(8.5, 48, 12, 1, true);
+  beamGeo.translate(0, -24, 0);
+  const searchlight = new THREE.Mesh(
+    beamGeo,
+    new THREE.MeshBasicMaterial({
+      color: 0xe6f2ff,
+      transparent: true,
+      opacity: 0.14,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    })
+  );
+  searchlight.position.set(0, -0.8 * unitScale, 3.6 * unitScale);
+  searchlight.rotation.x = 0.28;
+  searchlight.visible = false;
+  root.add(searchlight);
+
+  return { root, rotor, tailRotor, searchlight };
 }
 
 function buildBarrierGeometry() {
@@ -376,24 +456,28 @@ export function createTacticalUnitsSystem({
     {
       idx: 0, id: "nypd", badge: "1 巡警", nameZh: "巡警队", shortZh: "巡警",
       count: 6, isVehicle: false, color: "#3b82f6", hex: 0x3b82f6,
+      hp: 400, hpMax: 400, weaponRange: 28, fireCd: 0.25,
       x: 0, z: 0, y: 0, yaw: -0.504, targetX: 0, targetZ: 0, speed: 6.4,
       state: "standby", selected: true,
     },
     {
       idx: 1, id: "ems", badge: "2 医护", nameZh: "医疗组", shortZh: "医护",
       count: 4, isVehicle: false, color: "#14b8a6", hex: 0x14b8a6,
+      hp: 260, hpMax: 260, weaponRange: 0, fireCd: 0,
       x: 0, z: 0, y: 0, yaw: -0.504, targetX: 0, targetZ: 0, speed: 6.8,
       state: "standby", selected: false,
     },
     {
       idx: 2, id: "infantry", badge: "3 步兵", nameZh: "步兵班", shortZh: "步兵",
       count: 8, isVehicle: false, color: "#ecb63e", hex: 0xecb63e,
+      hp: 540, hpMax: 540, weaponRange: 36, fireCd: 0.18,
       x: 0, z: 0, y: 0, yaw: -0.504, targetX: 0, targetZ: 0, speed: 6.0,
       state: "standby", selected: false,
     },
     {
       idx: 3, id: "m1_tank", badge: "4 M1", nameZh: "M1 主战坦克", shortZh: "M1",
       count: 1, isVehicle: true, color: "#f59e0b", hex: 0xf59e0b,
+      hp: 900, hpMax: 900, weaponRange: 62, fireCd: 1.4,
       x: 0, z: 0, y: 0, yaw: -0.504, targetX: 0, targetZ: 0, speed: 9.2,
       turretYaw: -0.504, turretGoalYaw: -0.504, recoil: 0, flashTimer: 0,
       state: "standby", selected: false,
@@ -401,11 +485,84 @@ export function createTacticalUnitsSystem({
     {
       idx: 4, id: "m2_bradley", badge: "5 M2", nameZh: "M2 步战车", shortZh: "M2",
       count: 1, isVehicle: true, color: "#84cc16", hex: 0x84cc16,
+      hp: 720, hpMax: 720, weaponRange: 46, fireCd: 0.4,
       x: 0, z: 0, y: 0, yaw: -0.504, targetX: 0, targetZ: 0, speed: 10.6,
-      turretYaw: -0.504, turretGoalYaw: -0.504,
+      turretYaw: -0.504, turretGoalYaw: -0.504, recoil: 0, flashTimer: 0,
       state: "standby", selected: false,
     },
   ];
+  for (const sq of squads) {
+    sq.onHit = (dmg) => {
+      if (sq.hp <= 0) return;
+      sq.hp = Math.max(0, sq.hp - dmg);
+      if (sq.hp <= 0) sq.state = "down";
+    };
+  }
+
+  // 2-DC Pooled Combat Tracers & Muzzle Flashes (0 idle DCs, additive, zero PointLight toggles!)
+  const MAX_TRACERS = 96;
+  const tracerGeo = new THREE.BoxGeometry(0.11, 0.11, 2.2);
+  const tracerMat = new THREE.MeshBasicMaterial({
+    color: 0xffffff,
+    transparent: true,
+    opacity: 0.94,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  const tracerMesh = new THREE.InstancedMesh(tracerGeo, tracerMat, MAX_TRACERS);
+  tracerMesh.name = "TacticalUnits_Tracers";
+  tracerMesh.count = 0;
+  tracerMesh.visible = false;
+  tracerMesh.frustumCulled = false;
+  tracerMesh.renderOrder = 10;
+  group.add(tracerMesh);
+  const tracerSlots = Array.from({ length: MAX_TRACERS }, () => ({
+    active: false, sx: 0, sy: 0, sz: 0, tx: 0, ty: 0, tz: 0, t: 0, dur: 0.14, hex: 0xffd27a,
+  }));
+  let tracerCursor = 0;
+  let tracersFired = 0;
+  let shellsFired = 0;
+
+  const MAX_MUZZLES = 32;
+  const muzzleGeo = new THREE.SphereGeometry(0.42, 6, 5);
+  const muzzleMat = new THREE.MeshBasicMaterial({
+    color: 0xffe08a,
+    transparent: true,
+    opacity: 0.92,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  const muzzleMesh = new THREE.InstancedMesh(muzzleGeo, muzzleMat, MAX_MUZZLES);
+  muzzleMesh.name = "TacticalUnits_Muzzles";
+  muzzleMesh.count = 0;
+  muzzleMesh.visible = false;
+  muzzleMesh.frustumCulled = false;
+  muzzleMesh.renderOrder = 10;
+  group.add(muzzleMesh);
+  const muzzleSlots = Array.from({ length: MAX_MUZZLES }, () => ({
+    active: false, x: 0, y: 0, z: 0, t: 0, dur: 0.08, s: 1.0,
+  }));
+  let muzzleCursor = 0;
+
+  let zombieHorde = null;
+  let chopperFireCd = 0.6;
+  const _col = new THREE.Color();
+  const _look = new THREE.Vector3();
+  const _up = new THREE.Vector3(0, 1, 0);
+  const _rotMat = new THREE.Matrix4();
+
+  function spawnTracer(sx, sy, sz, tx, ty, tz, hex = 0xffd27a, dur = 0.13) {
+    const sl = tracerSlots[tracerCursor];
+    tracerCursor = (tracerCursor + 1) % MAX_TRACERS;
+    sl.active = true;
+    sl.sx = sx; sl.sy = sy; sl.sz = sz;
+    sl.tx = tx; sl.ty = ty; sl.tz = tz;
+    sl.t = 0; sl.dur = dur; sl.hex = hex;
+    tracersFired++;
+    const mz = muzzleSlots[muzzleCursor];
+    muzzleCursor = (muzzleCursor + 1) % MAX_MUZZLES;
+    mz.active = true; mz.x = sx; mz.y = sy; mz.z = sz; mz.t = 0; mz.dur = 0.08; mz.s = hex === 0xfbbf24 ? 1.25 : 0.8;
+  }
 
   // Build 3D models
   const m1 = buildM1Abrams(unitMat, 1.12);
@@ -517,14 +674,18 @@ export function createTacticalUnitsSystem({
       if (sq.isVehicle) {
         sq.turretYaw = sq.yaw;
         sq.turretGoalYaw = sq.yaw;
+        sq.recoil = 0;
+        sq.flashTimer = 0;
       }
+      sq.hp = sq.hpMax;
+      sq.fireCd = 0.25 + i * 0.08;
       sq.state = "standby";
     }
     chopperCenter = { x: sx, z: sz };
     chopperTarget = null;
     wpRing.visible = false;
     dirtySquads = true;
-    syncVisuals(0, 0);
+    syncVisuals(0, 0, 0);
   }
 
   function selectSquad(indexOrAll, additive = false) {
@@ -582,6 +743,9 @@ export function createTacticalUnitsSystem({
         buildingDestruction.triggerBlastFlash(sh.tx, sh.ty + 1.0, sh.tz, 64.0, 68.0, 0.34);
       }
     }
+    if (zombieHorde && typeof zombieHorde.applyBlastDamage === "function") {
+      zombieHorde.applyBlastDamage(sh.tx, sh.tz, 9.5, 220);
+    }
     squads[3].state = "standby";
   }
 
@@ -595,6 +759,7 @@ export function createTacticalUnitsSystem({
     tank.recoil = 0.72;
     tank.flashTimer = 0.18;
     tank.state = "firing";
+    shellsFired++;
 
     const sx = tank.x + Math.sin(goalYaw) * 6.4;
     const sz = tank.z + Math.cos(goalYaw) * 6.4;
@@ -617,7 +782,7 @@ export function createTacticalUnitsSystem({
     mesh.castShadow = true;
     mesh.receiveShadow = true;
     group.add(mesh);
-    const rec = { x: wx, y: by, z: wz, radius: 5.8, rotY: headingRad, mesh };
+    const rec = { x: wx, y: by, z: wz, radius: 5.8, rotY: headingRad, hp: 320, mesh };
     barricades.push(rec);
     tacticalBlockers.push(rec);
     return rec;
@@ -674,8 +839,8 @@ export function createTacticalUnitsSystem({
   const OFF_INF = [[-2.4, -1.4], [-0.8, -1.4], [0.8, -1.4], [2.4, -1.4], [-2.4, 1.0], [-0.8, 1.0], [0.8, 1.0], [2.4, 1.0]];
   let dirtySquads = true;
 
-  function syncVisuals(dt, elapsed) {
-    // Only rebuild & upload soldier InstancedMesh matrices on deploy or while moving
+  function syncVisuals(dt, elapsed, nightFactor = 0) {
+    // Only rebuild & upload soldier InstancedMesh matrices on deploy or while moving/firing
     if (dirtySquads || squads[0].state === "moving") syncSquadInst(nypdInst, squads[0], elapsed, OFF_NYPD);
     if (dirtySquads || squads[1].state === "moving") syncSquadInst(emsInst, squads[1], elapsed, OFF_EMS);
     if (dirtySquads || squads[2].state === "moving") syncSquadInst(infInst, squads[2], elapsed, OFF_INF);
@@ -710,11 +875,22 @@ export function createTacticalUnitsSystem({
       m1.flash.visible = false;
     }
 
-    // M2 Bradley
+    // M2 Bradley with 25mm autocannon recoil + flash
     const br = squads[4];
     m2.root.position.set(br.x, br.y, br.z);
     m2.root.rotation.y = br.yaw;
     m2.turret.rotation.y = br.turretYaw - br.yaw;
+    if (br.recoil > 0) br.recoil = Math.max(0, br.recoil - dt * 4.5);
+    if (m2.barrel) m2.barrel.position.z = -br.recoil * 0.35;
+    if (m2.flash) {
+      if (br.flashTimer > 0) {
+        br.flashTimer = Math.max(0, br.flashTimer - dt);
+        m2.flash.visible = true;
+        m2.flash.scale.setScalar(0.8 + br.flashTimer * 5.0);
+      } else {
+        m2.flash.visible = false;
+      }
+    }
 
     // Selection rings
     for (let i = 0; i < squads.length; i++) {
@@ -728,7 +904,7 @@ export function createTacticalUnitsSystem({
       }
     }
 
-    // Chopper gentle tactical orbit
+    // Chopper gentle tactical orbit + tail rotor + dusk/night searchlight
     if (chopperTimer > 0) {
       chopperTimer = Math.max(0, chopperTimer - dt);
       if (chopperTimer === 0) chopperTarget = null;
@@ -741,18 +917,72 @@ export function createTacticalUnitsSystem({
     chopper.root.position.set(hx, groundY(hc.x, hc.z) + (chopperTarget ? 36 : 54) + Math.sin(elapsed * 1.4) * 1.6, hz);
     chopper.root.rotation.y = -hAng;
     chopper.rotor.rotation.y = elapsed * 24.0;
+    if (chopper.tailRotor) chopper.tailRotor.rotation.x = elapsed * 36.0;
+    if (chopper.searchlight) chopper.searchlight.visible = (nightFactor || 0) > 0.25;
+
+    // Pooled tracer & muzzle update
+    let tAlive = 0;
+    for (let i = 0; i < MAX_TRACERS; i++) {
+      const tr = tracerSlots[i];
+      if (!tr.active) continue;
+      tr.t += dt;
+      if (tr.t >= tr.dur) { tr.active = false; continue; }
+      const u = tr.t / tr.dur;
+      _pos.set(
+        tr.sx + (tr.tx - tr.sx) * u,
+        tr.sy + (tr.ty - tr.sy) * u,
+        tr.sz + (tr.tz - tr.sz) * u
+      );
+      _look.set(tr.tx, tr.ty, tr.tz);
+      _rotMat.lookAt(_pos, _look, _up);
+      _quat.setFromRotationMatrix(_rotMat);
+      _scl.set(1, 1, Math.max(0.6, Math.min(2.2, Math.hypot(tr.tx - tr.sx, tr.tz - tr.sz) * 0.08)));
+      tracerMesh.setMatrixAt(tAlive, _mat.compose(_pos, _quat, _scl));
+      _col.setHex(tr.hex);
+      tracerMesh.setColorAt(tAlive, _col);
+      tAlive++;
+    }
+    tracerMesh.count = tAlive;
+    tracerMesh.visible = tAlive > 0;
+    if (tAlive > 0) {
+      tracerMesh.instanceMatrix.needsUpdate = true;
+      if (tracerMesh.instanceColor) tracerMesh.instanceColor.needsUpdate = true;
+    }
+
+    let mAlive = 0;
+    for (let i = 0; i < MAX_MUZZLES; i++) {
+      const mz = muzzleSlots[i];
+      if (!mz.active) continue;
+      mz.t += dt;
+      if (mz.t >= mz.dur) { mz.active = false; continue; }
+      _pos.set(mz.x, mz.y, mz.z);
+      _quat.identity();
+      _scl.setScalar(mz.s * (1.0 - mz.t / mz.dur * 0.55));
+      muzzleMesh.setMatrixAt(mAlive, _mat.compose(_pos, _quat, _scl));
+      mAlive++;
+    }
+    muzzleMesh.count = mAlive;
+    muzzleMesh.visible = mAlive > 0;
+    if (mAlive > 0) muzzleMesh.instanceMatrix.needsUpdate = true;
   }
 
-  function update(dt, elapsed) {
+  function update(dt, elapsed, nightFactor = 0) {
     const safeDt = Math.min(dt || 0, 0.05);
 
-    // Move units smoothly along avenues with building/rubble collision avoidance
+    // Move units smoothly along avenues with building/rubble collision avoidance + live auto-combat!
     for (let i = 0; i < squads.length; i++) {
       const sq = squads[i];
+      if (sq.hp <= 0) {
+        sq.state = "down";
+        continue;
+      }
+      if (sq.fireCd > 0) sq.fireCd = Math.max(0, sq.fireCd - safeDt);
       const dx = sq.targetX - sq.x;
       const dz = sq.targetZ - sq.z;
       const dist = Math.hypot(dx, dz);
+      let isMoving = false;
       if (dist > 0.6) {
+        isMoving = true;
         sq.state = "moving";
         const spd = roadCraters?.sampleCraterAt?.(sq.x, sq.z)?.slowdown
           ? sq.speed * roadCraters.sampleCraterAt(sq.x, sq.z).slowdown
@@ -769,6 +999,7 @@ export function createTacticalUnitsSystem({
           sq.targetX = sq.x;
           sq.targetZ = sq.z;
           sq.state = "blocked";
+          isMoving = false;
         }
         const wantYaw = Math.atan2(dx, dz);
         let diff = wantYaw - sq.yaw;
@@ -781,11 +1012,77 @@ export function createTacticalUnitsSystem({
         sq.state = "standby";
       }
 
+      // EMS trauma healing aura (+18 HP/s within 26m)
+      if (sq.id === "ems") {
+        let healedAny = false;
+        for (const other of squads) {
+          if (other === sq || other.hp <= 0 || other.hp >= other.hpMax) continue;
+          if (Math.hypot(other.x - sq.x, other.z - sq.z) <= 26.0) {
+            other.hp = Math.min(other.hpMax, other.hp + 18.0 * safeDt);
+            healedAny = true;
+          }
+        }
+        if (!isMoving) sq.state = healedAny ? "healing" : "standby";
+      } else if (zombieHorde && sq.weaponRange > 0) {
+        const tgt = zombieHorde.queryNearestTarget(sq.x, sq.z, sq.weaponRange, sq.id === "m1_tank");
+        if (tgt) {
+          const aimYaw = Math.atan2(tgt.x - sq.x, tgt.z - sq.z);
+          if (sq.isVehicle) {
+            sq.turretGoalYaw = aimYaw;
+          } else if (!isMoving) {
+            let diff = aimYaw - sq.yaw;
+            while (diff > Math.PI) diff -= Math.PI * 2;
+            while (diff < -Math.PI) diff += Math.PI * 2;
+            sq.yaw += diff * Math.min(1, safeDt * 6.0);
+            dirtySquads = true;
+          }
+          if (!isMoving) sq.state = "firing";
+          if (sq.fireCd <= 0) {
+            if (sq.id === "m1_tank" && tgt.dist >= 12.0 && activeShells.length < 2) {
+              sq.fireCd = 3.6;
+              fireTankArtillery(tgt.x, tgt.y - 0.8, tgt.z, false);
+            } else if (sq.id === "m2_bradley") {
+              sq.fireCd = 0.24;
+              sq.recoil = 0.65;
+              sq.flashTimer = 0.09;
+              const sx = sq.x + Math.sin(sq.turretYaw) * 3.8;
+              const sz = sq.z + Math.cos(sq.turretYaw) * 3.8;
+              spawnTracer(sx, sq.y + 2.7, sz, tgt.x, tgt.y, tgt.z, 0xfbbf24, 0.14);
+              zombieHorde.damageZombie(tgt.idx, 36, (tgt.x - sq.x) * 0.05, (tgt.z - sq.z) * 0.05);
+            } else if (sq.id === "infantry" || sq.id === "nypd") {
+              sq.fireCd = sq.id === "infantry" ? 0.26 : 0.34;
+              const spreadX = (Math.random() - 0.5) * 1.4;
+              const spreadZ = (Math.random() - 0.5) * 1.4;
+              spawnTracer(sq.x + spreadX, sq.y + 1.85, sq.z + spreadZ, tgt.x, tgt.y, tgt.z, 0xffe08a, 0.11);
+              zombieHorde.damageZombie(tgt.idx, sq.id === "infantry" ? 28 : 22, (tgt.x - sq.x) * 0.04, (tgt.z - sq.z) * 0.04);
+            }
+          }
+        } else if (!isMoving && sq.state === "firing") {
+          sq.state = "standby";
+        }
+      }
+
       if (sq.isVehicle) {
         let tDiff = sq.turretGoalYaw - sq.turretYaw;
         while (tDiff > Math.PI) tDiff -= Math.PI * 2;
         while (tDiff < -Math.PI) tDiff += Math.PI * 2;
         sq.turretYaw += tDiff * Math.min(1, safeDt * 7.5);
+      }
+    }
+
+    // Black Hawk door-gunner minigun fire support
+    if (zombieHorde) {
+      chopperFireCd -= safeDt;
+      if (chopperFireCd <= 0) {
+        const cp = chopper.root.position;
+        const tgt = zombieHorde.queryNearestTarget(cp.x, cp.z, 92, true);
+        if (tgt) {
+          chopperFireCd = 0.22;
+          spawnTracer(cp.x, cp.y - 0.8, cp.z, tgt.x, tgt.y, tgt.z, 0x7dd3fc, 0.14);
+          zombieHorde.damageZombie(tgt.idx, 30, 0, 0);
+        } else {
+          chopperFireCd = 0.45;
+        }
       }
     }
 
@@ -816,7 +1113,7 @@ export function createTacticalUnitsSystem({
       if (wpTimer <= 0) wpRing.visible = false;
     }
 
-    syncVisuals(safeDt, elapsed || 0);
+    syncVisuals(safeDt, elapsed || 0, nightFactor);
   }
 
   function getRevealPoints(outArr, focusPos) {
@@ -844,9 +1141,36 @@ export function createTacticalUnitsSystem({
       x: sq.x,
       y: sq.y + (sq.isVehicle ? 4.4 : 3.2),
       z: sq.z,
+      hp: Math.round(sq.hp),
+      hpMax: sq.hpMax,
+      onHit: sq.onHit,
       state: sq.state,
       selected: sq.selected,
     }));
+  }
+
+  function damageSquad(idx, dmg) {
+    const sq = squads[idx];
+    if (!sq) return false;
+    sq.onHit(dmg);
+    return true;
+  }
+
+  function resetSquadHealth() {
+    for (const sq of squads) {
+      sq.hp = sq.hpMax;
+      if (sq.state === "down") sq.state = "standby";
+    }
+  }
+
+  function getCombatTelemetry() {
+    let curHp = 0, maxHp = 0;
+    for (const sq of squads) { curHp += sq.hp; maxHp += sq.hpMax; }
+    return {
+      tracersFired,
+      shellsFired,
+      totalHpPct: maxHp > 0 ? Math.round((curHp / maxHp) * 100) : 0,
+    };
   }
 
   function dispose() {
@@ -856,6 +1180,10 @@ export function createTacticalUnitsSystem({
     infGeo.dispose();
     ringGeo.dispose();
     barrierGeo.dispose();
+    tracerGeo.dispose();
+    tracerMat.dispose();
+    muzzleGeo.dispose();
+    muzzleMat.dispose();
   }
 
   return {
@@ -870,6 +1198,11 @@ export function createTacticalUnitsSystem({
     clearObstacleAt,
     summonChopperSupport,
     getRevealPoints,
+    getBarricades: () => barricades,
+    damageSquad,
+    resetSquadHealth,
+    getCombatTelemetry,
+    setZombieHorde: (h) => { zombieHorde = h || null; },
     getTacticalBlockers: () => tacticalBlockers,
     setHostileTargetHook: (fn) => { hostileTargetHook = typeof fn === "function" ? fn : null; },
     getHostileTargetHook: () => hostileTargetHook,
