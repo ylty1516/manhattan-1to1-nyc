@@ -13,6 +13,7 @@
 const STYLE_ID = "nyc-minimal-chrome-styles";
 
 const MODE_LABELS = {
+  tactical: "战术俯视",
   orbit: "鸟瞰",
   fly: "飞行",
   street: "漫步",
@@ -523,6 +524,7 @@ export function createMinimalChrome(options = {}) {
         : typeof options.onEnterCharacter === "function"
           ? options.onEnterCharacter
           : null,
+    onToggleTactical: typeof options.onToggleTactical === "function" ? options.onToggleTactical : null,
     onEnterDrive: typeof options.onEnterDrive === "function" ? options.onEnterDrive : null,
     onToggleSmartphone: typeof options.onToggleSmartphone === "function" ? options.onToggleSmartphone : null,
     onToggleDemolition: typeof options.onToggleDemolition === "function" ? options.onToggleDemolition : null,
@@ -588,13 +590,15 @@ export function createMinimalChrome(options = {}) {
   function refreshHintMarkup() {
     if (!hintEl) return;
     if (driving) {
-      hintEl.innerHTML = `<kbd>WASD</kbd> 驾驶 · <kbd>F</kbd> 下车 · <kbd>Shift</kbd> 氮气 · <kbd>U</kbd> 商城开箱 · <kbd>K</kbd> 补弹 · <kbd>P</kbd> 手机 · <kbd>Esc</kbd> 退出`;
+      hintEl.innerHTML = `<kbd>WASD</kbd> 驾驶 · <kbd>F</kbd> 下车 · <kbd>Shift</kbd> 氮气 · <kbd>T</kbd> 返回战术俯视 · <kbd>Esc</kbd> 退出`;
     } else if (characterActive) {
-      hintEl.innerHTML = `<kbd>WASD</kbd> 移动 · <kbd>1-6</kbd> 切枪 · <kbd>K</kbd> 补弹 · <kbd>U</kbd> 商城开箱 · <kbd>F</kbd> 抢车 · <kbd>P</kbd> 手机 · <kbd>G</kbd> 引爆C4`;
+      hintEl.innerHTML = `<kbd>WASD</kbd> 移动 · <kbd>1-6</kbd> 切枪 · <kbd>左键</kbd> 射击 · <kbd>F</kbd> 上车 · <kbd>T</kbd> 返回战术俯视`;
     } else if (demolitionActive) {
-      hintEl.innerHTML = `<kbd>左键</kbd> 像素爆破 · <kbd>Shift+左键</kbd> 整栋坍塌 · <kbd>U</kbd> 商城开箱 · <kbd>B</kbd>/<kbd>Esc</kbd> 退出爆破`;
+      hintEl.innerHTML = `<kbd>左键</kbd> 爆破建筑 · <kbd>Shift+左键</kbd> 整栋坍塌 · <kbd>X</kbd>/<kbd>Esc</kbd> 退出爆破`;
+    } else if (currentMode === "tactical") {
+      hintEl.innerHTML = `<kbd>WASD</kbd> 平移 · <kbd>右键拖动</kbd> 旋转 · <kbd>1-5</kbd> 选队 · <kbd>Z</kbd> M1重炮 · <kbd>Tab</kbd> 全区总览 · <kbd>M</kbd> 五区地图`;
     } else {
-      hintEl.innerHTML = `<kbd>G</kbd> 主角 · <kbd>V</kbd> 开车 · <kbd>U</kbd> 商城开箱 · <kbd>K</kbd> 补弹 · <kbd>P</kbd> 手机 · <kbd>TAB</kbd> 轮盘 · <kbd>M</kbd> 地图`;
+      hintEl.innerHTML = `<kbd>T</kbd> 战术俯视 · <kbd>G</kbd> 单兵 · <kbd>V</kbd> 载具 · <kbd>M</kbd> 五区地图 · <kbd>⚙</kbd> 设置`;
     }
     pokeHint();
   }
@@ -620,13 +624,14 @@ export function createMinimalChrome(options = {}) {
       <span class="gta-pill-mode" data-el="mode">${MODE_LABELS[currentMode] || "鸟瞰"}</span>
       <span class="gta-pill-sep"></span>
       <div class="gta-pill-actions">
-        <button type="button" id="btn-character" class="gta-pill-btn is-char-cta" data-action="character" title="进入第三人称 GTA-5 主角步行与 6 武器战斗模式 (快捷键 G)">🚶 主角 <span class="gta-pill-kbd">(G)</span></button>
-        <button type="button" id="btn-quick-drive" class="gta-pill-btn is-drive-cta" data-action="drive" title="立即启动 GTA 驾驶模式 (快捷键 V)">🚗 开车 <span class="gta-pill-kbd">(V)</span></button>
-        <button type="button" id="btn-smartphone" class="gta-pill-btn is-phone-btn" data-action="smartphone" title="打开 GTA-5 智能手机：商城开箱 (U) / 差事 / 资产 / 车库 / 军火 (快捷键 P)">📱 手机 <span class="gta-pill-kbd">(P)</span></button>
-        <button type="button" id="btn-demolition" class="gta-pill-btn is-demo-btn" data-action="demolition" title="航拍直击体素爆破模式：左键轰击 · Shift+左键 整栋坍塌 (快捷键 B)">💥 爆破 <span class="gta-pill-kbd">(B)</span></button>
+        <button type="button" id="btn-tactical-view" class="gta-pill-btn" data-action="tactical" title="56° 长焦战术俯视视角 (快捷键 T)">🎯 战术 <span class="gta-pill-kbd">(T)</span></button>
+        <button type="button" id="btn-character" class="gta-pill-btn is-char-cta" data-action="character" title="进入第三人称单兵直控模式 (快捷键 G)">🚶 单兵 <span class="gta-pill-kbd">(G)</span></button>
+        <button type="button" id="btn-quick-drive" class="gta-pill-btn is-drive-cta" data-action="drive" title="进入载具驾驶模式 (快捷键 V)">🚗 载具 <span class="gta-pill-kbd">(V)</span></button>
+        <button type="button" id="btn-smartphone" class="gta-pill-btn is-phone-btn" data-action="smartphone" style="display:none" title="经典 GTA 智能手机 (P)">📱 手机</button>
+        <button type="button" id="btn-demolition" class="gta-pill-btn is-demo-btn" data-action="demolition" style="display:none" title="爆破模式 (X / B)">💥 爆破</button>
         <button type="button" id="btn-restore-buildings" class="gta-pill-btn is-restore-btn is-hidden-btn" data-action="restore" title="复原全部受损/坍塌建筑">↺ 复原</button>
-        <button type="button" id="btn-open-wheel" class="gta-pill-btn" data-action="wheel" title="打开 GTA 轮盘：车库 / 视角 / 光影 / 瞬移 (按住或点击 Tab)"><span class="gta-pill-kbd">TAB</span> 轮盘</button>
-        <button type="button" id="btn-open-map" class="gta-pill-btn" data-action="map" title="打开曼哈顿全屏战术地图与 A* GPS 导航 (快捷键 M)"><span class="gta-pill-kbd">M</span> 地图</button>
+        <button type="button" id="btn-open-wheel" class="gta-pill-btn" data-action="wheel" title="战术全区总览 (Tab) / 轮盘"><span class="gta-pill-kbd">TAB</span> 总览</button>
+        <button type="button" id="btn-open-map" class="gta-pill-btn" data-action="map" style="display:none" title="五区战略地图 (M)"><span class="gta-pill-kbd">M</span> 地图</button>
         <button type="button" id="btn-open-studio" class="gta-pill-btn is-icon" data-action="studio" title="工作室 / 画质 / QA 抽屉 (快捷键 F2)">
           <svg width="13" height="13" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="10" r="2.8"/><path d="M16.2 12.1a1.3 1.3 0 0 0 .26 1.43l.05.05a1.55 1.55 0 1 1-2.2 2.2l-.05-.05a1.3 1.3 0 0 0-1.43-.26 1.3 1.3 0 0 0-.78 1.19v.14a1.55 1.55 0 1 1-3.1 0v-.07a1.3 1.3 0 0 0-.85-1.19 1.3 1.3 0 0 0-1.43.26l-.05.05a1.55 1.55 0 1 1-2.2-2.2l.05-.05a1.3 1.3 0 0 0 .26-1.43 1.3 1.3 0 0 0-1.19-.78h-.14a1.55 1.55 0 1 1 0-3.1h.07a1.3 1.3 0 0 0 1.19-.85 1.3 1.3 0 0 0-.26-1.43l-.05-.05a1.55 1.55 0 1 1 2.2-2.2l.05.05a1.3 1.3 0 0 0 1.43.26h.06a1.3 1.3 0 0 0 .78-1.19v-.14a1.55 1.55 0 1 1 3.1 0v.07a1.3 1.3 0 0 0 .78 1.19 1.3 1.3 0 0 0 1.43-.26l.05-.05a1.55 1.55 0 1 1 2.2 2.2l-.05.05a1.3 1.3 0 0 0-.26 1.43v.06a1.3 1.3 0 0 0 1.19.78h.14a1.55 1.55 0 1 1 0 3.1h-.07a1.3 1.3 0 0 0-1.19.78Z"/></svg>
         </button>
@@ -639,6 +644,13 @@ export function createMinimalChrome(options = {}) {
     fpsWrapEl = pillEl.querySelector('[data-el="fps-wrap"]');
     fpsValEl = pillEl.querySelector('[data-el="fps-val"]');
     modeEl = pillEl.querySelector('[data-el="mode"]');
+    const tacBtn = pillEl.querySelector('[data-action="tactical"]');
+    if (tacBtn) {
+      tacBtn.addEventListener("click", () => {
+        tacBtn.blur();
+        if (callbacks.onToggleTactical) callbacks.onToggleTactical();
+      });
+    }
     charBtn = pillEl.querySelector('[data-action="character"]');
     driveCtaBtn = pillEl.querySelector('[data-action="drive"]');
     phoneBtn = pillEl.querySelector('[data-action="smartphone"]');
@@ -782,10 +794,19 @@ export function createMinimalChrome(options = {}) {
     }
   }
 
+  function setLegacyGtaVisible(vis) {
+    const show = Boolean(vis);
+    if (phoneBtn) phoneBtn.style.display = show ? "" : "none";
+    if (demoBtn) demoBtn.style.display = show ? "" : "none";
+    if (mapBtn) mapBtn.style.display = show ? "" : "none";
+    if (hintEl) hintEl.style.display = show || currentMode !== "tactical" ? "" : "none";
+  }
+
   function setMode(mode) {
     const m = String(mode || "orbit").toLowerCase();
     const isDrv = m === "drive";
     const isChar = m === "character";
+    const isTac = m === "tactical";
     const changed = m !== cache.mode;
     currentMode = m;
     driving = isDrv;
@@ -805,6 +826,9 @@ export function createMinimalChrome(options = {}) {
     }
     if (demoCrosshairEl) {
       demoCrosshairEl.classList.toggle("is-visible", demolitionActive && !isDrv && !isChar);
+    }
+    if (hintEl) {
+      hintEl.style.display = isTac ? "none" : "";
     }
     if (changed) {
       refreshHintMarkup();
@@ -952,6 +976,7 @@ export function createMinimalChrome(options = {}) {
     setFps,
     setMode,
     setDriving: (isDrv) => setMode(isDrv ? "drive" : currentMode === "drive" ? "orbit" : currentMode),
+    setLegacyGtaVisible,
     setCharacterActive,
     setSmartphoneOpen,
     setStudioOpen,

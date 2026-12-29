@@ -750,6 +750,7 @@ export function createSidewalkMaterial() {
         // Flows 100% seamlessly across street -> crosswalk -> granite curb -> concrete sidewalk!
         vec3 swV = (cameraPosition - vWorldPos) / max(camDist, 0.001);
         float swFres = pow(max(1.0 - clamp(swV.y, 0.0, 1.0), 1e-5), 3.0);
+        float swGrazing = smoothstep(0.62, 0.14, clamp(swV.y, 0.0, 1.0));
         float swWetRefl = (0.24 * effWet + 0.76 * swWetPuddle) * swMirrorScale;
         float swSkyRefl = (0.16 * effWet + 0.84 * swWetPuddle) * swMirrorScale;
 
@@ -766,12 +767,12 @@ export function createSidewalkMaterial() {
           vec3 swLampDiffuse = isSubAsphaltBack
             ? (mix(swSurfCol, vec3(0.14), 0.12) * 2.4 * (0.34 + 0.16 * effWet))
             : (swSurfCol * 1.15 * (0.34 + 0.16 * effWet));
-          float swLampSpec = (0.10 * effWet + 0.34 * swWetPuddle) * (0.35 + 0.65 * swFres) * swMirrorScale;
+          float swLampSpec = (0.10 * effWet + 0.34 * swWetPuddle) * (0.16 + 0.84 * swGrazing * (0.35 + 0.65 * swFres)) * swMirrorScale;
           swEmissive += streetLampCol * swNightPool * uNightFactor * (swLampDiffuse + vec3(swLampSpec));
 
           if (swWetRefl > 0.005) {
             vec3 reflCol = swEvalMidnightNeonCol(vWorldPos.xz, uTime);
-            swEmissive += reflCol * swWetRefl * (0.30 + 0.64 * swFres) * uNightFactor * 0.60;
+            swEmissive += reflCol * swWetRefl * (0.04 + 0.62 * swGrazing * (0.28 + 0.72 * swFres)) * uNightFactor * 0.52;
           } else if (abs(nW.y) < 0.70 && isSidewalkCurb && effWet > 0.005) {
             // Subtle wet neon bounce on vertical granite curb face bridging street & sidewalk pools!
             vec3 curbNeon = swEvalMidnightNeonCol(vWorldPos.xz, uTime);

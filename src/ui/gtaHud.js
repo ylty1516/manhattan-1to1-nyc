@@ -98,6 +98,15 @@ body.ui-hidden .gta-hud-root * {
   pointer-events: none !important;
 }
 
+/* Serious 《纽约丧尸危机》 mode hides arcade GTA economy/shop/wanted/combo chrome */
+body.nyc-crisis-mode .gta-hud-cash-row,
+body.nyc-crisis-mode .gta-hud-wanted,
+body.nyc-crisis-mode .gta-hud-combo,
+body.nyc-crisis-mode #btn-hud-quick-ammo,
+body.nyc-crisis-mode #btn-hud-shop {
+  display: none !important;
+}
+
 .gta-hud-root,
 .gta-hud-root * {
   pointer-events: none;
@@ -2221,6 +2230,7 @@ export function createGtaHud(options = {}) {
   }
 
   function showCashDelta(delta, tone = "") {
+    if (typeof document !== "undefined" && document.body?.classList.contains("nyc-crisis-mode")) return;
     if (!cashDeltaEl || !Number.isFinite(delta) || delta === 0) return;
     const isPos = delta > 0;
     cashDeltaEl.textContent = `${isPos ? "+" : "-"}${fmtMoney(Math.abs(delta))}`;
@@ -2602,6 +2612,7 @@ export function createGtaHud(options = {}) {
   }
 
   function showPositiveFeedback(ev = {}) {
+    if (typeof document !== "undefined" && document.body?.classList.contains("nyc-crisis-mode")) return;
     if (!ev) return;
     const kind = String(ev.kind || "ped_launch").toLowerCase();
     const reward = Math.max(0, Math.round(Number(ev.reward) || 0));
@@ -2994,8 +3005,15 @@ export function createGtaHud(options = {}) {
     rootEl = null;
   }
 
+  function setCrisisMode(enabled) {
+    if (typeof document !== "undefined" && document.body) {
+      document.body.classList.toggle("nyc-crisis-mode", Boolean(enabled));
+    }
+  }
+
   return {
     update,
+    setCrisisMode,
     showCashDelta,
     showToast,
     showCrateReveal,

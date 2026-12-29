@@ -306,11 +306,11 @@ function attachFoliageMask(geo, val) {
 
 function buildSculptedCanopyLobes(lobes, centerY = 5.95) {
   const parts = [];
-  const invY = 1.0 / (9.6 - 3.3);
+  const invY = 1.0 / (9.8 - 3.2);
 
   for (let li = 0; li < lobes.length; li++) {
     const l = lobes[li];
-    const raw = new THREE.IcosahedronGeometry(l.r, 0);
+    const raw = l.octa ? new THREE.OctahedronGeometry(l.r, 0) : new THREE.IcosahedronGeometry(l.r, 0);
     const g = raw.index ? raw.toNonIndexed() : raw;
     if (g.getAttribute("uv")) g.deleteAttribute("uv");
 
@@ -327,58 +327,42 @@ function buildSculptedCanopyLobes(lobes, centerY = 5.95) {
       const uz = vz / rLen;
       const leafCrinkle =
         1.0 +
-        0.13 * Math.sin(ux * 3.7 + l.seed) * Math.cos(uz * 3.5 - l.seed * 0.7) +
-        0.08 * Math.sin(uy * 4.3 + ux * 2.9 + l.seed * 1.3);
-      const skirtY = uy < -0.15 ? 0.86 : 1.0;
+        0.16 * Math.sin(ux * 3.9 + l.seed) * Math.cos(uz * 3.7 - l.seed * 0.7) +
+        0.10 * Math.sin(uy * 4.5 + ux * 2.9 + l.seed * 1.3);
+      const skirtY = uy < -0.15 ? 0.78 : 1.02;
       vx = vx * leafCrinkle * l.sx + l.x;
       vy = vy * leafCrinkle * l.sy * skirtY + l.y;
       vz = vz * leafCrinkle * l.sz + l.z;
       pos.setXYZ(i, vx, vy, vz);
     }
 
+    // True per-face flat architectural normals (crisp faceted diorama foliage matching GPT v0.11.0!)
     g.computeVertexNormals();
     const nrm = g.getAttribute("normal");
     const colors = new Float32Array(vCount * 3);
 
-    for (let i = 0; i < vCount; i++) {
-      const px = pos.getX(i);
-      const py = pos.getY(i);
-      const pz = pos.getZ(i);
+    for (let i = 0; i < vCount; i += 3) {
+      const fny = (nrm.getY(i) + nrm.getY(i + 1) + nrm.getY(i + 2)) / 3.0;
+      const fpy = (pos.getY(i) + pos.getY(i + 1) + pos.getY(i + 2)) / 3.0;
+      const fpx = (pos.getX(i) + pos.getX(i + 1) + pos.getX(i + 2)) / 3.0;
+      const fpz = (pos.getZ(i) + pos.getZ(i + 1) + pos.getZ(i + 2)) / 3.0;
+      const rDist = Math.hypot(fpx, (fpy - centerY) * 1.1, fpz);
 
-      const lx = (px - l.x) / l.sx;
-      const ly = (py - l.y) / l.sy;
-      const lz = (pz - l.z) / l.sz;
-      const lDist = Math.hypot(lx, ly, lz) || 1.0;
-      const lnx = lx / lDist;
-      const lny = ly / lDist;
-      const lnz = lz / lDist;
+      const hFrac = THREE.MathUtils.clamp((fpy - 3.2) * invY, 0.0, 1.0);
+      const radialAO = THREE.MathUtils.clamp((rDist - 0.75) / 2.95, 0.0, 1.0);
+      const upSun = THREE.MathUtils.clamp(fny * 0.55 + 0.45, 0.0, 1.0);
+      const facetVar = 0.90 + 0.20 * Math.abs(Math.sin((i + 1) * 2.13 + l.seed * 4.7));
 
-      const rx = px;
-      const ry = (py - centerY) * 1.15;
-      const rz = pz;
-      const rDist = Math.hypot(rx, ry, rz) || 1.0;
-      const rnx = rx / rDist;
-      const rny = ry / rDist;
-      const rnz = rz / rDist;
-
-      let bx = nrm.getX(i) * 0.12 + lnx * 0.36 + rnx * 0.52;
-      let by = nrm.getY(i) * 0.12 + lny * 0.36 + rny * 0.52;
-      let bz = nrm.getZ(i) * 0.12 + lnz * 0.36 + rnz * 0.52;
-      const bLen = Math.hypot(bx, by, bz) || 1.0;
-      bx /= bLen;
-      by /= bLen;
-      bz /= bLen;
-      nrm.setXYZ(i, bx, by, bz);
-
-      const hFrac = THREE.MathUtils.clamp((py - 3.3) * invY, 0.0, 1.0);
-      const radialAO = THREE.MathUtils.clamp((rDist - 0.85) / 2.85, 0.0, 1.0);
-      const upSun = THREE.MathUtils.clamp(by * 0.5 + 0.5, 0.0, 1.0);
-
-      const lum = (0.48 + 0.46 * hFrac + 0.24 * upSun) * (0.76 + 0.24 * radialAO) * l.tone;
+      const lum = (0.46 + 0.42 * hFrac + 0.26 * upSun) * (0.76 + 0.24 * radialAO) * l.tone * facetVar;
       const warmTip = THREE.MathUtils.clamp(hFrac * upSun, 0.0, 1.0);
-      colors[i * 3] = Math.min(1.0, lum * (0.94 + 0.20 * warmTip));
-      colors[i * 3 + 1] = Math.min(1.0, lum * (1.00 + 0.14 * warmTip));
-      colors[i * 3 + 2] = Math.min(1.0, lum * (0.88 - 0.08 * warmTip));
+      const r = Math.min(1.0, lum * (0.94 + 0.22 * warmTip));
+      const gr = Math.min(1.0, lum * (1.00 + 0.12 * warmTip));
+      const b = Math.min(1.0, lum * (0.82 - 0.10 * warmTip));
+      for (let k = 0; k < 3; k++) {
+        colors[(i + k) * 3] = r;
+        colors[(i + k) * 3 + 1] = gr;
+        colors[(i + k) * 3 + 2] = b;
+      }
     }
 
     g.setAttribute("color", new THREE.BufferAttribute(colors, 3));
@@ -391,8 +375,8 @@ function buildSculptedCanopyLobes(lobes, centerY = 5.95) {
 function createParkTreeNearGeometry() {
   const parts = [];
 
-  // 1) Fluted tapered main trunk anchored -0.35m below sloped park turf (5-sided = 10 tris)
-  const mainTrunk = new THREE.CylinderGeometry(0.20, 0.54, 4.05, 5, 1, true);
+  // 1) Crisp 5-sided tapered dark-bark trunk anchored -0.35m below sloped park turf (10 tris)
+  const mainTrunk = new THREE.CylinderGeometry(0.18, 0.50, 4.10, 5, 1, true);
   const fPos = mainTrunk.getAttribute("position");
   for (let i = 0; i < fPos.count; i++) {
     const px = fPos.getX(i);
@@ -401,29 +385,33 @@ function createParkTreeNearGeometry() {
     const ang = Math.atan2(pz, px);
     const tBot = THREE.MathUtils.clamp((0.2 - py) / 2.2, 0, 1);
     const flute = 1.0 + 0.14 * tBot * Math.cos(ang * 3.0 + 0.4);
-    fPos.setXYZ(i, px * flute + (py > 0 ? 0.05 : 0.0), py + 1.675, pz * flute);
+    fPos.setXYZ(i, px * flute + (py > 0 ? 0.04 : 0.0), py + 1.70, pz * flute);
   }
   mainTrunk.computeVertexNormals();
-  parts.push(attachFoliageMask(colorGeo(mainTrunk, 0x5c4a3b, 0.74, 1.06, -0.35, 3.70), 0.0));
+  parts.push(attachFoliageMask(colorGeo(mainTrunk, 0x4f3f32, 0.72, 1.04, -0.35, 3.75), 0.0));
 
-  // 2) Two asymmetric spreading boughs supporting the multi-lobe crown (2 x 6 = 12 tris -> 22 trunk tris total)
-  const boughA = makeBranchSegment(0.05, 2.75, -0.02, -1.28, 4.85, 0.80, 0.15, 0.070, 3);
-  parts.push(attachFoliageMask(colorGeo(boughA, 0x625040, 0.88, 1.06, 2.6, 5.0), 0.0));
-  const boughB = makeBranchSegment(0.04, 2.95, 0.02, 1.32, 5.05, -0.78, 0.14, 0.065, 3);
-  parts.push(attachFoliageMask(colorGeo(boughB, 0x625040, 0.88, 1.06, 2.6, 5.2), 0.0));
+  // 2) Three angled spreading boughs supporting the faceted leaf clusters (3 x 6 = 18 tris -> 28 trunk tris)
+  const boughA = makeBranchSegment(0.04, 2.75, -0.02, -1.42, 4.90, 0.86, 0.14, 0.068, 3);
+  parts.push(attachFoliageMask(colorGeo(boughA, 0x564537, 0.86, 1.04, 2.6, 5.1), 0.0));
+  const boughB = makeBranchSegment(0.04, 2.95, 0.02, 1.44, 5.05, -0.82, 0.13, 0.064, 3);
+  parts.push(attachFoliageMask(colorGeo(boughB, 0x564537, 0.86, 1.04, 2.6, 5.2), 0.0));
+  const boughC = makeBranchSegment(0.0, 3.15, 0.04, 0.18, 5.25, 1.24, 0.12, 0.058, 3);
+  parts.push(attachFoliageMask(colorGeo(boughC, 0x564537, 0.86, 1.04, 2.9, 5.4), 0.0));
 
-  // 3) Sleek asymmetric 3-lobe botanical canopy (3 x 20 = 60 tris -> 82 tris total NEAR LOD!)
+  // 3) Asymmetric 5-cluster crisp flat-shaded faceted canopy (84 tris -> 112 tris total NEAR LOD!)
   const canopyParts = buildSculptedCanopyLobes([
-    { x:  0.08, y: 7.25, z: -0.06, r: 2.52, sx: 1.20, sy: 0.90, sz: 1.16, tone: 1.06, seed: 1.1 },
-    { x: -1.36, y: 5.58, z:  0.88, r: 2.24, sx: 1.22, sy: 0.84, sz: 1.16, tone: 0.98, seed: 2.7 },
-    { x:  1.32, y: 5.82, z: -0.92, r: 2.18, sx: 1.20, sy: 0.86, sz: 1.14, tone: 1.02, seed: 4.3 },
+    { x:  0.06, y: 7.42, z: -0.08, r: 2.38, sx: 1.24, sy: 0.86, sz: 1.18, tone: 1.08, seed: 1.1 },
+    { x: -1.48, y: 5.58, z:  0.90, r: 2.02, sx: 1.22, sy: 0.80, sz: 1.15, tone: 0.94, seed: 2.7 },
+    { x:  1.42, y: 5.84, z: -0.96, r: 1.98, sx: 1.18, sy: 0.82, sz: 1.12, tone: 1.02, seed: 4.3 },
+    { x:  0.24, y: 5.95, z:  1.48, r: 1.62, sx: 1.18, sy: 0.78, sz: 1.10, tone: 0.98, seed: 5.9, octa: true },
+    { x: -0.82, y: 6.55, z: -1.16, r: 1.56, sx: 1.16, sy: 0.80, sz: 1.12, tone: 1.05, seed: 7.4, octa: true },
   ]);
   for (let i = 0; i < canopyParts.length; i++) parts.push(canopyParts[i]);
 
   return {
     geo: mergeAndDispose(parts),
-    trunkTris: 22,
-    canopyTris: 60,
+    trunkTris: 28,
+    canopyTris: 76,
   };
 }
 
@@ -434,11 +422,11 @@ function createParkTreeFarGeometry() {
   const stalk = new THREE.CylinderGeometry(0.24, 0.50, 4.55, 3, 1, true);
   stalk.translate(0, 1.925, 0);
   stalk.computeVertexNormals();
-  parts.push(attachFoliageMask(colorGeo(stalk, 0x5c4a3b, 0.76, 1.05, -0.35, 4.20), 0.0));
+  parts.push(attachFoliageMask(colorGeo(stalk, 0x4f3f32, 0.76, 1.04, -0.35, 4.20), 0.0));
 
-  // 2) Broad asymmetric sculpted botanical silhouette crown (20 tris -> 26 tris total FAR LOD!)
+  // 2) Single flat-shaded faceted crown (20 tris -> 26 tris total FAR LOD!)
   const canopyParts = buildSculptedCanopyLobes(
-    [{ x: 0.02, y: 6.18, z: -0.02, r: 3.24, sx: 1.16, sy: 0.84, sz: 1.12, tone: 1.02, seed: 1.9 }],
+    [{ x: 0.02, y: 6.22, z: -0.02, r: 3.24, sx: 1.18, sy: 0.84, sz: 1.12, tone: 1.02, seed: 1.9 }],
     6.05
   );
   for (let i = 0; i < canopyParts.length; i++) parts.push(canopyParts[i]);
@@ -573,6 +561,16 @@ function createSedanPrototypes() {
       wheel.translate(wx, 0.32, wz);
       trimParts.push(colorGeo(wheel, 0x191c21));
     }
+  }
+
+  // Crisp hard-surface warm headlights (+Z) & red taillight bars (-Z) for overhead readability
+  for (const hx of [-0.66, 0.66]) {
+    const hl = new THREE.BoxGeometry(0.34, 0.14, 0.06);
+    hl.translate(hx, 0.74, 2.30);
+    glassParts.push(colorGeo(hl, 0xfff0c8));
+    const tl = new THREE.BoxGeometry(0.38, 0.14, 0.06);
+    tl.translate(hx, 0.76, -2.30);
+    trimParts.push(colorGeo(tl, 0xc82420));
   }
 
   return {

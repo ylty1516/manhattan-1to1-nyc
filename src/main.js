@@ -2159,7 +2159,7 @@ async function initApp() {
   const [
     manifest,
     terrain,
-    { createCityBuildingMaterial, createDestructibleBuildingMaterial },
+    { createCityBuildingMaterial, createDestructibleBuildingMaterial, createTacticalBuildingMaterial },
     { createRoadMaterial, createRoadMarkingsMaterial, updateStreetHeadlights },
     { createSidewalkMaterial },
     { createParkGroundMaterial, createPlazaMaterial, createMedianMaterial },
@@ -2174,6 +2174,10 @@ async function initApp() {
     { buildOuterBoroughs },
     { createWorldPhysics },
     { createBuildingDestructionSystem },
+    { createRoadCraterSystem },
+    { createCrisisSectorsSystem },
+    { createTacticalUnitsSystem },
+    { createTacticalHud },
     { createPlayerVehicle },
     { createPlayerCharacter },
     { createGtaWeapons },
@@ -2204,6 +2208,10 @@ async function initApp() {
     import("./world/outerBoroughs.js"),
     import("./world/worldPhysics.js"),
     import("./world/buildingDestruction.js"),
+    import("./world/roadCraters.js"),
+    import("./world/crisisSectors.js"),
+    import("./world/tacticalUnits.js"),
+    import("./ui/tacticalHud.js"),
     import("./world/playerVehicle.js"),
     import("./world/playerCharacter.js"),
     import("./world/gtaWeapons.js"),
@@ -2575,6 +2583,31 @@ async function initApp() {
     freezeStaticMesh(roadMarkingsMesh);
     cityRoot.add(roadMarkingsMesh);
   }
+
+  // Phase 19: True 3D Sunken Road Craters + 5 Curated Crisis Sectors + Tactical Forces
+  const roadCraters = createRoadCraterSystem({
+    sampleTerrain: terrain.sample,
+    roadMat,
+    roadMarkingsMat,
+  });
+  cityRoot.add(roadCraters.group);
+
+  const crisisSectors = createCrisisSectorsSystem({
+    sampleTerrain: terrain.sample,
+    roadCraters,
+  });
+  cityRoot.add(crisisSectors.group);
+
+  let tacticalBuildingMat = null;
+  let tacticalMatReady = false;
+  let tacticalUnits = null;
+  let tacticalHud = null;
+  let tacticalOrderMode = ""; // "" | "artillery" | "barricade" | "clear"
+  let legacyGtaEnabled = false;
+  const swappedTacticalChunks = new Set();
+  let lastRevealSwapFrame = -99;
+  const _lastRevealFocus = new THREE.Vector2(1e9, 1e9);
+  let _revealFrameCount = 0;
 
   const medianMat = createMedianMaterial();
   let mediansMesh = null;
@@ -3754,6 +3787,150 @@ async function initApp() {
   if (tunnelsSystem && typeof playerVehicle.setTunnelAndWaterfrontSystem === "function") {
     playerVehicle.setTunnelAndWaterfrontSystem(tunnelsSystem);
   }
+  if (typeof playerVehicle.setRoadCratersSystem === "function") {
+    playerVehicle.setRoadCratersSystem(roadCraters);
+  }
+
+  const _tacColScratch = { hit: false, pushX: 0, pushZ: 0, nx: 0, nz: 0, maxPen: 0, isBuildingWall: false, hitX: 0, hitZ: 0 };
+  const _tacColOut = { collided: false, x: 0, z: 0 };
+  const resolveTacticalBuildingCollision = (x, z, radius = 1.6, y = 0) => {
+    if (!playerVehicle || typeof playerVehicle.resolveCharacterCollision !== "function") return null;
+    const hit = playerVehicle.resolveCharacterCollision(x, z, y, radius, _tacColScratch);
+    if (!hit || !hit.hit) return null;
+    _tacColOut.collided = true;
+    _tacColOut.x = x + (hit.pushX || 0);
+    _tacColOut.z = z + (hit.pushZ || 0);
+    return _tacColOut;
+  };
+
+  tacticalUnits = createTacticalUnitsSystem({
+    sampleTerrain: terrain.sample,
+    roadCraters,
+    buildingDestruction,
+    resolveBuildingCollision: resolveTacticalBuildingCollision,
+    triggerBlastAudio: () => {
+      try {
+        drivingAudio.initOnGesture();
+        if (typeof drivingAudio.playExplosionSfx === "function") drivingAudio.playExplosionSfx(1.0);
+      } catch (_) {}
+    },
+  });
+  cityRoot.add(tacticalUnits.group);
+
+  function setTacticalOrder(nextOrder) {
+    tacticalOrderMode = tacticalOrderMode === nextOrder ? "" : (nextOrder || "");
+    if (tacticalOrderMode && demolitionMode) setDemolitionMode(false);
+    if (tacticalHud) tacticalHud.setActiveOrder(tacticalOrderMode, demolitionMode);
+  }
+
+  function enterCrisisSector(sectorId, opts = {}) {
+    const s = crisisSectors.activateSector(sectorId);
+    if (isOnFoot()) exitCharacterMode("orbit");
+    if (isDriving()) exitDrivingMode("orbit");
+    if (worldMapModal && worldMapModal.isOpen()) worldMapModal.close();
+    tacticalOrderMode = "";
+    if (tacticalHud) {
+      tacticalHud.setActiveSector(s.id);
+      tacticalHud.setActiveOrder("", false);
+    }
+    if (!opts.keepLighting) {
+      setWeather(s.weather, false);
+      setHour(s.hour, true);
+    }
+    tacticalUnits.deployToSector(s);
+    camCtrl.setTacticalPose(s.x, s.z, {
+      yaw: s.yaw,
+      pitch: s.pitch,
+      span: s.span,
+      atlas: Boolean(opts.atlas),
+    });
+    if (minimalChrome) {
+      minimalChrome.setMode("tactical");
+      minimalChrome.showArrivalCard({
+        eyebrow: `${s.code} · ${s.threatZh} · ${s.missionTypeZh}`,
+        title: s.nameZh,
+        durationMs: 2800,
+      });
+    }
+    lastRevealSwapFrame = -99;
+    forceShadowNow = true;
+    sky.invalidateShadows();
+    return s;
+  }
+
+  function updateTacticalRevealChunks(forceReset = false) {
+    const u = buildingMat.userData?.uniforms;
+    const isTacActive = !forceReset && camCtrl.getMode() === "tactical" && !camCtrl.isTacticalAtlas();
+    if (!isTacActive) {
+      if (u && u.uRevealCount) u.uRevealCount.value = 0;
+      if (swappedTacticalChunks.size > 0) {
+        for (const m of swappedTacticalChunks) {
+          if (m && m.material === tacticalBuildingMat) m.material = buildingMat;
+        }
+        swappedTacticalChunks.clear();
+      }
+      return;
+    }
+
+    if (!tacticalMatReady) return;
+    if (!tacticalBuildingMat) {
+      tacticalBuildingMat = createTacticalBuildingMaterial(buildingMat);
+    }
+    const tf = camCtrl.getTacticalFocus();
+    if (u && u.uRevealCount && u.uRevealSpheres) {
+      u.uRevealCount.value = tacticalUnits.getRevealPoints(u.uRevealSpheres.value, tf);
+    }
+
+    _revealFrameCount++;
+    const moved = Math.hypot(tf.x - _lastRevealFocus.x, tf.z - _lastRevealFocus.z);
+    if (_revealFrameCount - lastRevealSwapFrame < 6 && moved < 12.0) return;
+    lastRevealSwapFrame = _revealFrameCount;
+    _lastRevealFocus.set(tf.x, tf.z);
+
+    // Swap ONLY nearest <= 2 building chunks within <= 165m to v18-xray (cuts discard overdraw 65%!)
+    const candidates = [];
+    for (let i = 0; i < buildingChunkMeshes.length; i++) {
+      const m = buildingChunkMeshes[i];
+      if (!m || !m.userData?.bboxXZ) continue;
+      if (m.material === damagedBuildingMat) continue;
+      const b = m.userData.bboxXZ;
+      const dx = Math.max(b[0] - tf.x, 0, tf.x - b[1]);
+      const dz = Math.max(b[2] - tf.z, 0, tf.z - b[3]);
+      const dist = Math.hypot(dx, dz);
+      if (dist <= 165) candidates.push({ m, dist });
+    }
+    candidates.sort((a, b) => a.dist - b.dist);
+    const keepSet = new Set();
+    for (let i = 0; i < Math.min(2, candidates.length); i++) {
+      const m = candidates[i].m;
+      keepSet.add(m);
+      if (m.material !== tacticalBuildingMat) {
+        m.material = tacticalBuildingMat;
+        swappedTacticalChunks.add(m);
+      }
+    }
+    for (const m of Array.from(swappedTacticalChunks)) {
+      if (!keepSet.has(m)) {
+        if (m.material === tacticalBuildingMat) m.material = buildingMat;
+        swappedTacticalChunks.delete(m);
+      }
+    }
+  }
+
+  camCtrl.setOnTacticalRightClick((clientX, clientY) => {
+    if (tacticalOrderMode) {
+      setTacticalOrder("");
+      return;
+    }
+    const rect = canvas.getBoundingClientRect();
+    pointer.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+    pointer.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+    raycaster.setFromCamera(pointer, camera);
+    const gHit = raycastTerrainGround(raycaster.ray, 2500);
+    if (gHit && gHit.point && tacticalUnits) {
+      tacticalUnits.issueMoveOrder(gHit.point.x, gHit.point.z);
+    }
+  });
 
   function isDriving() {
     return Boolean(playerVehicle && playerVehicle.isActive());
@@ -5219,6 +5396,33 @@ async function initApp() {
     pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
     raycaster.setFromCamera(pointer, camera);
 
+    // Tactical Support Left-Click Targeting (`Z` M1 120mm Artillery / `B` Barricade / `C` Clear!)
+    if (camCtrl.getMode() === "tactical" && tacticalOrderMode && tacticalUnits) {
+      try {
+        drivingAudio.initOnGesture();
+        const sHit = raycastStaticBuildingsFiltered(raycaster.ray.origin, raycaster.ray.direction, 3200);
+        const gHit = raycastTerrainGround(raycaster.ray, 3200);
+        if (tacticalOrderMode === "artillery") {
+          const hitBldg = Boolean(sHit && sHit.hit && (!gHit || sHit.dist <= gHit.dist));
+          const pt = hitBldg ? sHit.point : (gHit ? gHit.point : null);
+          if (pt) {
+            tacticalUnits.fireTankArtillery(pt.x, pt.y, pt.z, hitBldg);
+            sky.invalidateShadows();
+          }
+        } else if (tacticalOrderMode === "barricade" && gHit?.point) {
+          tacticalUnits.deployBarricade(gHit.point.x, gHit.point.z, camCtrl.getTacticalFocus().yaw + Math.PI * 0.5);
+          sky.invalidateShadows();
+        } else if (tacticalOrderMode === "clear" && gHit?.point) {
+          tacticalUnits.clearObstacleAt(gHit.point.x, gHit.point.z);
+          sky.invalidateShadows();
+        }
+        setTacticalOrder("");
+      } catch (err) {
+        console.error("[TacticalOrder]", err);
+      }
+      return;
+    }
+
     // Interactive Demolition Mode (`B` key): fast <0.05ms sectional `currentTopY`-aware building + hero raycast!
     if (demolitionMode) {
       try {
@@ -5407,7 +5611,8 @@ async function initApp() {
     const maxSZ = sb ? sb.cz + effShadowHalf : Infinity;
 
     const warmingStreet = streetPsoWarmFrames > 0;
-    const showStreetGroup = detailsOn && (camAGL <= 220.0 || warmingStreet);
+    const isTacHigh = camCtrl.getMode() === "tactical" && camAGL > 125.0;
+    const showStreetGroup = detailsOn && !isTacHigh && (camAGL <= 220.0 || warmingStreet);
     const wantStreetShadows = showStreetGroup && (camAGL <= 95.0 || warmingStreet);
     if (streetSystem && streetSystem.group) {
       if (streetSystem.group.visible !== showStreetGroup) {
@@ -6235,7 +6440,16 @@ async function initApp() {
     container: hudRoot,
     initialHour: currentHour,
     initialWeather: currentWeather,
-    initialMode: "orbit",
+    initialMode: "tactical",
+    onToggleTactical: () => {
+      if (isOnFoot()) exitCharacterMode("tactical");
+      else if (isDriving()) exitDrivingMode("tactical");
+      else {
+        const s = crisisSectors.getSector(crisisSectors.getActiveSectorId());
+        camCtrl.setTacticalPose(s.x, s.z, { yaw: s.yaw, pitch: s.pitch, span: s.span });
+      }
+      syncAllUiMode(camCtrl.getMode());
+    },
     onToggleCharacter: () => {
       if (radialWheel) radialWheel.close();
       if (worldMapModal) worldMapModal.close();
@@ -6277,7 +6491,40 @@ async function initApp() {
       setDemolitionMode(!demolitionMode);
     },
     onRestoreBuildings: () => {
+      roadCraters.restoreAll();
       ManhattanGameAPI.restoreAll();
+    },
+  });
+
+  tacticalHud = createTacticalHud({
+    container: hudRoot,
+    sectors: crisisSectors.sectors,
+    onSelectSector: (sid) => enterCrisisSector(sid),
+    onOpenStrategicMap: () => {
+      if (radialWheel) radialWheel.close();
+      if (studioDrawer) studioDrawer.close();
+      if (gtaSmartphone) gtaSmartphone.close();
+      closeInspector();
+      if (worldMapModal) worldMapModal.toggle();
+    },
+    onSelectSquad: (idx, additive) => tacticalUnits.selectSquad(idx, additive),
+    onSubwayTransfer: (portal) => {
+      if (portal?.pairedSectorId) enterCrisisSector(portal.pairedSectorId);
+    },
+    onAction: (act) => {
+      if (act === "artillery" || act === "barricade" || act === "clear") {
+        setTacticalOrder(act);
+      } else if (act === "demolition") {
+        tacticalOrderMode = "";
+        setDemolitionMode(!demolitionMode);
+        tacticalHud.setActiveOrder("", demolitionMode);
+      } else if (act === "chopper") {
+        const tf = camCtrl.getTacticalFocus();
+        tacticalUnits.summonChopperSupport(tf.x, tf.z);
+      } else if (act === "restore") {
+        roadCraters.restoreAll();
+        ManhattanGameAPI.restoreAll();
+      }
     },
   });
 
@@ -6345,6 +6592,13 @@ async function initApp() {
       // Read-only post-hook (gtaSmartphone already calls gameplay.openSupplyCrate — zero double-trigger!)
       if (res && res.ok) {
         syncHudAmmoSnapshotNow();
+      }
+    },
+    onToggleLegacyGta: (on) => {
+      legacyGtaEnabled = Boolean(on);
+      if (gtaHud && typeof gtaHud.setCrisisMode === "function") gtaHud.setCrisisMode(!legacyGtaEnabled);
+      if (minimalChrome && typeof minimalChrome.setLegacyGtaVisible === "function") {
+        minimalChrome.setLegacyGtaVisible(legacyGtaEnabled);
       }
     },
     onOpenChange: (open) => {
@@ -6443,6 +6697,13 @@ async function initApp() {
         });
       }
     },
+    onToggleLegacyGta: (on) => {
+      legacyGtaEnabled = Boolean(on);
+      if (gtaHud && typeof gtaHud.setCrisisMode === "function") gtaHud.setCrisisMode(!legacyGtaEnabled);
+      if (minimalChrome && typeof minimalChrome.setLegacyGtaVisible === "function") {
+        minimalChrome.setLegacyGtaVisible(legacyGtaEnabled);
+      }
+    },
     onOpenChange: (open) => {
       if (open) {
         isPrimaryFireHeld = false;
@@ -6456,6 +6717,8 @@ async function initApp() {
 
   worldMapModal = createWorldMapModal({
     container: hudRoot,
+    sectors: crisisSectors.sectors,
+    onDeploySector: (sid) => enterCrisisSector(sid),
     getMapCanvas: () => gtaRadar.getMapCanvas(),
     getMapBounds: () => gtaRadar.getMapBounds(),
     getActiveRoute: () => gtaRadar.getActiveRoute(),
@@ -6491,6 +6754,13 @@ async function initApp() {
       else {
         const idx = item.idx ?? item.bldgSlot;
         if (Number.isFinite(idx)) showBuildingInspector(idx);
+      }
+    },
+    onToggleLegacyGta: (on) => {
+      legacyGtaEnabled = Boolean(on);
+      if (gtaHud && typeof gtaHud.setCrisisMode === "function") gtaHud.setCrisisMode(!legacyGtaEnabled);
+      if (minimalChrome && typeof minimalChrome.setLegacyGtaVisible === "function") {
+        minimalChrome.setLegacyGtaVisible(legacyGtaEnabled);
       }
     },
     onOpenChange: (open) => {
@@ -6568,6 +6838,13 @@ async function initApp() {
     },
     onImportFlowMusic: (file) => {
       handleImportFlowMusic(file);
+    },
+    onToggleLegacyGta: (on) => {
+      legacyGtaEnabled = Boolean(on);
+      if (gtaHud && typeof gtaHud.setCrisisMode === "function") gtaHud.setCrisisMode(!legacyGtaEnabled);
+      if (minimalChrome && typeof minimalChrome.setLegacyGtaVisible === "function") {
+        minimalChrome.setLegacyGtaVisible(legacyGtaEnabled);
+      }
     },
     onOpenChange: (open) => {
       if (open) {
@@ -6669,10 +6946,68 @@ async function initApp() {
     }
 
     if (e.key === "Tab") {
+      if (camCtrl.getMode() === "tactical" && !isDriving() && !isOnFoot() && !worldMapModal.isOpen()) {
+        e.preventDefault();
+        camCtrl.toggleTacticalAtlas();
+        updateTacticalRevealChunks();
+        return;
+      }
       if (worldMapModal.isOpen()) worldMapModal.close();
       if (gtaSmartphone && gtaSmartphone.isOpen()) gtaSmartphone.close();
       radialWheel.handleKeyDown(e);
       return;
+    }
+
+    if ((e.key === "t" || e.key === "T") && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      e.preventDefault();
+      const s = crisisSectors.getSector(crisisSectors.getActiveSectorId());
+      if (isOnFoot()) exitCharacterMode("tactical");
+      else if (isDriving()) exitDrivingMode("tactical");
+      camCtrl.setTacticalPose(s.x, s.z, { yaw: s.yaw, pitch: s.pitch, span: s.span });
+      syncAllUiMode("tactical");
+      return;
+    }
+
+    if (camCtrl.getMode() === "tactical" && !isDriving() && !isOnFoot() && !worldMapModal.isOpen()) {
+      if (!e.repeat && e.code >= "Digit1" && e.code <= "Digit5") {
+        const idx = Number(e.code.charCodeAt(5) - 49);
+        tacticalUnits.selectSquad(idx, e.shiftKey);
+        e.preventDefault();
+        return;
+      }
+      if (!e.repeat && e.code === "Digit0") {
+        tacticalUnits.selectSquad(-1, false);
+        e.preventDefault();
+        return;
+      }
+      if (!e.repeat && (e.key === "z" || e.key === "Z")) {
+        e.preventDefault();
+        setTacticalOrder("artillery");
+        return;
+      }
+      if (!e.repeat && (e.key === "x" || e.key === "X")) {
+        e.preventDefault();
+        tacticalOrderMode = "";
+        setDemolitionMode(!demolitionMode);
+        if (tacticalHud) tacticalHud.setActiveOrder("", demolitionMode);
+        return;
+      }
+      if (!e.repeat && (e.key === "b" || e.key === "B")) {
+        e.preventDefault();
+        setTacticalOrder("barricade");
+        return;
+      }
+      if (!e.repeat && (e.key === "c" || e.key === "C")) {
+        e.preventDefault();
+        setTacticalOrder("clear");
+        return;
+      }
+      if (!e.repeat && (e.key === "r" || e.key === "R")) {
+        e.preventDefault();
+        const tf = camCtrl.getTacticalFocus();
+        tacticalUnits.summonChopperSupport(tf.x, tf.z);
+        return;
+      }
     }
 
     if (radialWheel.isOpen() && radialWheel.handleKeyDown(e)) {
@@ -6852,8 +7187,13 @@ async function initApp() {
         setRuler(false);
         return;
       }
+      if (tacticalOrderMode) {
+        setTacticalOrder("");
+        return;
+      }
       if (demolitionMode) {
         setDemolitionMode(false);
+        if (tacticalHud) tacticalHud.setActiveOrder("", false);
         return;
       }
       if (isOnFoot()) {
@@ -6960,6 +7300,15 @@ async function initApp() {
   const _destructT0 = performance.now();
   await destructDataPromise;
   bootMetrics.destructIdxMs = Math.round(performance.now() - _destructT0);
+
+  // Stage-1 Phase 19 Crisis Command Opening Pose:
+  // Serious 《纽约丧尸危机》 mode + Midtown Metro Hospital 56° Tactical View + Task Force deployed!
+  if (gtaHud && typeof gtaHud.setCrisisMode === "function") gtaHud.setCrisisMode(true);
+  if (minimalChrome && typeof minimalChrome.setLegacyGtaVisible === "function") {
+    minimalChrome.setLegacyGtaVisible(false);
+  }
+  enterCrisisSector("midtown_hospital");
+  updateTacticalRevealChunks();
 
   // Lean multi-core parallel WebGL2 PSO pre-warm (visible opening materials ONLY -> avoids flooding FXC queue!)
   // Hidden street-level/destruction shaders (v17-dmg w/ USE_SHADOWMAP, roadMarkings, medians, VFX) compile
@@ -7572,6 +7921,43 @@ async function initApp() {
       return natureSystem;
     },
     buildingDestruction,
+    roadCraters,
+    crisisSectors,
+    tacticalUnits,
+    tacticalHud,
+    enterCrisisSector,
+    openStrategicMap: () => worldMapModal && worldMapModal.open(false),
+    closeStrategicMap: () => worldMapModal && worldMapModal.close(),
+    setTacticalMode: (on) => {
+      if (on) {
+        const s = crisisSectors.getSector(crisisSectors.getActiveSectorId());
+        camCtrl.setTacticalPose(s.x, s.z, { yaw: s.yaw, pitch: s.pitch, span: s.span });
+      } else {
+        camCtrl.setMode("orbit");
+      }
+      updateTacticalRevealChunks();
+      syncAllUiMode(camCtrl.getMode());
+    },
+    toggleTacticalAtlas: () => {
+      const a = camCtrl.toggleTacticalAtlas();
+      updateTacticalRevealChunks();
+      return a;
+    },
+    fireTankArtilleryAt: (x, z, hitBldg = false) => tacticalUnits.fireTankArtillery(x, NaN, z, hitBldg),
+    addRoadCrater: (x, z, r = 3.6) => roadCraters.addCrater(x, z, r),
+    orderSelectedSquad: (x, z) => tacticalUnits.issueMoveOrder(x, z),
+    selectSquad: (idx) => tacticalUnits.selectSquad(idx, false),
+    getTacticalSummary: () => ({
+      sectorId: crisisSectors.getActiveSectorId(),
+      mode: camCtrl.getMode(),
+      isAtlas: camCtrl.isTacticalAtlas(),
+      revealChunksSwapped: swappedTacticalChunks.size,
+      unitCount: tacticalUnits.getSquadStates().length,
+      craterCount: roadCraters.getCraters().length,
+      rubbleBlockers: buildingDestruction.getRoadBlockers?.().length || 0,
+      outerBoroughDCs: outerBoroughs.getStats?.().drawCalls || 0,
+      tacticalFocus: camCtrl.getTacticalFocus(),
+    }),
     skySystem: sky,
     sky,
     worldPhysics,
@@ -7857,6 +8243,14 @@ async function initApp() {
       dmgProxyMesh.receiveShadow = true;
       dmgProxyMesh.castShadow = true;
       kickCompileObject(dmgProxyMesh, scene);
+      // Defer tactical v18-xray shader compile to Wave B background right beside v18-dmg!
+      if (!tacticalBuildingMat) tacticalBuildingMat = createTacticalBuildingMaterial(buildingMat);
+      const xrayProxyMesh = new THREE.Mesh(dmgProxyGeo, tacticalBuildingMat);
+      xrayProxyMesh.receiveShadow = true;
+      xrayProxyMesh.castShadow = true;
+      kickCompileObject(xrayProxyMesh, scene);
+      tacticalMatReady = true;
+      lastRevealSwapFrame = -99;
       dmgProxyGeo.dispose();
       if (roadMarkingsMesh) kickCompileObject(roadMarkingsMesh, scene);
       if (mediansMesh) kickCompileObject(mediansMesh, scene);
@@ -8236,8 +8630,21 @@ async function initApp() {
 
     heroSystem.update(elapsed, nightFactor);
     bridgeSystem.update(nightFactor);
+    outerBoroughs.update(nightFactor);
     if (elevatedHighways) elevatedHighways.update(nightFactor, elapsed);
     if (tunnelsSystem) tunnelsSystem.update(nightFactor, elapsed);
+    crisisSectors.update(dt, elapsed, nightFactor, camera.position);
+    tacticalUnits.update(dt, elapsed);
+    updateTacticalRevealChunks();
+    if (tacticalHud) {
+      tacticalHud.update(
+        tacticalUnits,
+        crisisSectors,
+        camera,
+        drivingNow ? "drive" : onFootNow ? "character" : camCtrl.getMode(),
+        camCtrl.isTacticalAtlas()
+      );
+    }
     if (natureSystem) {
       natureSystem.update(dt, nightFactor, elapsed, camera.position);
       if (pursuitUnitsRef) sweepPursuitCruiserDestructions("combat");

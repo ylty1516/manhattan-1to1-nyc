@@ -91,9 +91,9 @@ const TOPPLE_MAX_RAD = (66.0 * Math.PI) / 180.0;
 const TOPPLE_CRUSH_START_RAD = 0.7854; // 45 deg
 const TOPPLE_CRUSH_END_RAD = 1.152;    // ~66 deg
 
-// Strict low-profile drivable rubble cap (strictly <= 0.68m everywhere!)
-const MAX_RUBBLE_HEIGHT_M = 0.66;
-const MAX_SETTLED_CHUNK_TOP_M = 0.68;
+// Layered tactical road-blocking rubble mounds (skirts driveable, core blocks streets until cleared!)
+const MAX_RUBBLE_HEIGHT_M = 2.25;
+const MAX_SETTLED_CHUNK_TOP_M = 2.45;
 
 const FLAG_HERO = 1 << 0;
 
@@ -2386,11 +2386,13 @@ export function createBuildingDestructionSystem(options = {}) {
   group.add(explosionFxMesh);
 
   // Single Pooled Transient Explosion Flash PointLight (0 draw calls, castShadow = false -> 0 shadow cost!)
+  // Keep `.visible = true` permanently (intensity = 0 when idle) so explosions never change NUM_POINT_LIGHTS and trigger full-scene shader recompiles!
   const blastFlashLight = new THREE.PointLight(0xffaa48, 0.0, 58.0, 1.65);
   blastFlashLight.name = "BuildingDestruction_BlastFlashLight";
   blastFlashLight.castShadow = false;
-  blastFlashLight.visible = false;
+  blastFlashLight.visible = true;
   group.add(blastFlashLight);
+  let blastFlashActive = false;
   let blastFlashAge = 1.0;
   let blastFlashDur = 0.28;
   let blastFlashPeak = 0.0;
@@ -2405,7 +2407,7 @@ export function createBuildingDestructionSystem(options = {}) {
     blastFlashLight.distance = distance;
     blastFlashLight.color.setRGB(1.0, 0.94, 0.78);
     blastFlashLight.intensity = peakIntensity;
-    blastFlashLight.visible = true;
+    blastFlashActive = true;
     blastFlashPeak = peakIntensity;
     blastFlashDur = Math.max(0.12, duration);
     blastFlashAge = 0.0;
@@ -3043,7 +3045,7 @@ export function createBuildingDestructionSystem(options = {}) {
       heightM: Math.max(4.0, currentTopY - baseY),
       origHeightM,
       seed01: bSeed01[idx],
-      rubbleMaxH: clamp(0.44 + origHeightM * 0.0020, 0.44, MAX_RUBBLE_HEIGHT_M),
+      rubbleMaxH: clamp(1.18 + origHeightM * 0.012, 1.18, MAX_RUBBLE_HEIGHT_M),
       shaderSlot: -1,
       // Sectional split & multi-stage collapse tracking
       baseIntact: true,
@@ -3869,15 +3871,15 @@ export function createBuildingDestructionSystem(options = {}) {
       if (old && rubbleFieldByBin.get(old.bin) === old) rubbleFieldByBin.delete(old.bin);
     }
     const cells = new Float32Array(RUBBLE_GRID_N * RUBBLE_GRID_N);
-    const clampedMaxH = clamp(maxH, 0.38, MAX_RUBBLE_HEIGHT_M);
-    const baseDomeH = clamp(clampedMaxH * 0.78, 0.28, 0.52);
+    const clampedMaxH = clamp(maxH, 0.95, MAX_RUBBLE_HEIGHT_M);
+    const baseDomeH = clamp(clampedMaxH * 0.84, 0.85, 1.88);
     for (let rz = 0; rz < RUBBLE_GRID_N; rz++) {
       const nz = ((rz + 0.5) / RUBBLE_GRID_N) * 2.0 - 1.0;
       for (let rx = 0; rx < RUBBLE_GRID_N; rx++) {
         const nx = ((rx + 0.5) / RUBBLE_GRID_N) * 2.0 - 1.0;
         const r2 = Math.min(1.0, nx * nx + nz * nz);
-        const dome = clamp01(1.0 - r2 * 0.72);
-        cells[rz * RUBBLE_GRID_N + rx] = baseDomeH * (0.38 + 0.62 * dome);
+        const dome = clamp01(1.0 - r2 * 0.78);
+        cells[rz * RUBBLE_GRID_N + rx] = baseDomeH * (0.28 + 0.72 * dome);
       }
     }
     const rf = {
@@ -4002,7 +4004,7 @@ export function createBuildingDestructionSystem(options = {}) {
     const impY = terrY + 1.4;
 
     // Street-impact rubble mound at landing zone (`baseCollapsed: false` so standing lower base stays 100% SOLID!)
-    const rubbleMaxH = clamp(0.42 + sec.secH * 0.004, 0.44, MAX_RUBBLE_HEIGHT_M);
+    const rubbleMaxH = clamp(1.15 + sec.secH * 0.018, 1.15, MAX_RUBBLE_HEIGHT_M);
     addRubbleField(
       sec.idx,
       sec.bin,
@@ -4591,6 +4593,17 @@ export function createBuildingDestructionSystem(options = {}) {
           false
         );
       }
+    }
+    // Mix 5 fallen rooftop architectural props (cedar water-tower staves & bent HVAC boxes) into the mound
+    for (let rp = 0; rp < 5; rp++) {
+      const px = bs.cx + (rng() - 0.5) * bs.halfW * 1.1 + bs.fallWX * (2.0 + rng() * 6.0);
+      const pz = bs.cz + (rng() - 0.5) * bs.halfD * 1.1 + bs.fallWZ * (2.0 + rng() * 6.0);
+      const gYp = safeSampleTerrain(px, pz, bs.baseY);
+      const isHvac = rp >= 3;
+      const sx = isHvac ? 1.4 + rng() * 0.8 : 0.45 + rng() * 0.25;
+      const sy = isHvac ? 0.75 + rng() * 0.45 : 0.42 + rng() * 0.28;
+      const sz = isHvac ? 1.1 + rng() * 0.6 : 1.85 + rng() * 0.9;
+      spawnCrumbleChunk(bs.bin, px, gYp + 0.9 + rng() * 0.75, pz, 0, 0, 0, sx, sy, sz, 0.48, isHvac ? 0.52 : 0.33, isHvac ? 0.55 : 0.24, true);
     }
     flushChunkMeshUpdates();
 
@@ -5469,8 +5482,8 @@ export function createBuildingDestructionSystem(options = {}) {
     crumbleEmitters.length = 0;
     toppledAwardedKeys.clear();
     blastFlashAge = blastFlashDur;
+    blastFlashActive = false;
     blastFlashLight.intensity = 0.0;
-    blastFlashLight.visible = false;
 
     // Reset DC #1 CrumbleChunks
     activeChunks = 0;
@@ -5916,6 +5929,64 @@ export function createBuildingDestructionSystem(options = {}) {
     return onRubble ? { onRubble: true, y: bestY } : NO_RUBBLE;
   }
 
+  function getRoadBlockers() {
+    const out = [];
+    for (let i = 0; i < rubbleFields.length; i++) {
+      const rf = rubbleFields[i];
+      out.push({
+        bin: rf.bin,
+        x: rf.cx,
+        z: rf.cz,
+        radius: Math.max(rf.rubbleHalfW, rf.rubbleHalfD) * 0.72,
+        heightM: rf.maxH,
+        halfW: rf.rubbleHalfW,
+        halfD: rf.rubbleHalfD,
+      });
+    }
+    return out;
+  }
+
+  function isRoadBlocked(x, z, padM = 1.5) {
+    for (let i = 0; i < rubbleFields.length; i++) {
+      const rf = rubbleFields[i];
+      const dx = x - rf.cx;
+      const dz = z - rf.cz;
+      const lx = dx * rf.cosRot + dz * rf.sinRot;
+      const lz = -dx * rf.sinRot + dz * rf.cosRot;
+      if (Math.abs(lx) > rf.rubbleHalfW + padM || Math.abs(lz) > rf.rubbleHalfD + padM) continue;
+      const rs = sampleRubbleHeight(x, z);
+      if (rs.onRubble && rs.y - rf.baseY > 0.75) return true;
+    }
+    return false;
+  }
+
+  function clearRubbleAt(x, z, radius = 18.0) {
+    const r2 = radius * radius;
+    let clearedFields = 0;
+    for (let i = rubbleFields.length - 1; i >= 0; i--) {
+      const rf = rubbleFields[i];
+      const dx = rf.cx - x;
+      const dz = rf.cz - z;
+      if (dx * dx + dz * dz <= r2 + Math.max(rf.rubbleHalfW, rf.rubbleHalfD) ** 2) {
+        if (rubbleFieldByBin.get(rf.bin) === rf) rubbleFieldByBin.delete(rf.bin);
+        rubbleFields.splice(i, 1);
+        clearedFields++;
+      }
+    }
+    let clearedChunks = 0;
+    for (let i = activeChunks - 1; i >= 0; i--) {
+      if (!chSettled[i]) continue;
+      const dx = chX[i] - x;
+      const dz = chZ[i] - z;
+      if (dx * dx + dz * dz <= r2) {
+        swapRemoveChunk(i);
+        clearedChunks++;
+      }
+    }
+    if (clearedChunks > 0) flushChunkMeshUpdates();
+    return { clearedFields, clearedChunks };
+  }
+
   function getBuildingState(bin) {
     const k = Math.round(Number(bin));
     if (!binToIdx.has(k)) return null;
@@ -6088,6 +6159,7 @@ export function createBuildingDestructionSystem(options = {}) {
       !anyEmber &&
       !anyToppling &&
       !anyFallingSection &&
+      !blastFlashActive &&
       crumbleEmitters.length === 0 &&
       !anyMovingChunk &&
       activeParticles === 0 &&
@@ -6597,11 +6669,11 @@ export function createBuildingDestructionSystem(options = {}) {
     localFxClock += safeDt;
     fxShaderUniforms.uFxTime.value = localFxClock;
 
-    if (blastFlashLight.visible) {
+    if (blastFlashActive) {
       blastFlashAge += safeDt;
       if (blastFlashAge >= blastFlashDur) {
         blastFlashLight.intensity = 0.0;
-        blastFlashLight.visible = false;
+        blastFlashActive = false;
       } else {
         const lt = clamp01(blastFlashAge / blastFlashDur);
         const lFade = Math.pow(1.0 - lt, 2.2);
@@ -7098,8 +7170,8 @@ export function createBuildingDestructionSystem(options = {}) {
     crumbleEmitters.length = 0;
     toppledAwardedKeys.clear();
     blastFlashAge = blastFlashDur;
+    blastFlashActive = false;
     blastFlashLight.intensity = 0.0;
-    blastFlashLight.visible = false;
 
     chunkAlbedoMap.dispose();
     chunkBumpMap.dispose();
@@ -7159,6 +7231,9 @@ export function createBuildingDestructionSystem(options = {}) {
     isPointInVoxelizedFootprint,
     isPointInCollapsedFootprint,
     sampleRubbleHeight,
+    getRoadBlockers,
+    isRoadBlocked,
+    clearRubbleAt,
     restoreBuilding,
     restoreAll,
     getBuildingState,

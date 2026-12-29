@@ -503,6 +503,7 @@ export function createParkGroundMaterial() {
 
           vec3 pV = (cameraPosition - vWorldPos) / max(camDist, 0.001);
           float pFres = pow(max(1.0 - clamp(pV.y, 0.0, 1.0), 1e-5), 3.0);
+          float pGrazing = smoothstep(0.62, 0.14, clamp(pV.y, 0.0, 1.0));
           float pkMirrorScale = 0.08 + 0.48 * inPath;
           float pkWetRefl = (0.20 * effWet + 0.80 * pkWetPuddle) * pkMirrorScale;
 
@@ -515,7 +516,7 @@ export function createParkGroundMaterial() {
             pkEmissive += pkCol * lampInfo.rgb * lampInfo.a * pathLampGain * 1.10 * uNightFactor;
             if (pkWetRefl > 0.005) {
               vec3 pkNeon = grdEvalMidnightNeonCol(wp, uTime);
-              pkEmissive += pkNeon * pkWetRefl * (0.30 + 0.64 * pFres) * uNightFactor * 0.56;
+              pkEmissive += pkNeon * pkWetRefl * (0.04 + 0.62 * pGrazing * (0.28 + 0.72 * pFres)) * uNightFactor * 0.52;
             }
           }
         }
@@ -792,12 +793,13 @@ export function createPlazaMaterial() {
             vec3 streetLampCol = lampInfo.rgb;
             float plzNightPool = lampInfo.a;
             vec3 lampDiffuse = plazaCol * 1.15 * (0.34 + 0.16 * effWet);
-            float lampSpec = (0.10 * effWet + 0.34 * plzWetPuddle) * (0.35 + 0.65 * pFres) * 0.92;
+            float plzGrazing = smoothstep(0.62, 0.14, clamp(pV.y, 0.0, 1.0));
+            float lampSpec = (0.10 * effWet + 0.34 * plzWetPuddle) * (0.16 + 0.84 * plzGrazing * (0.35 + 0.65 * pFres)) * 0.92;
             plzEmissive += streetLampCol * plzNightPool * uNightFactor * (lampDiffuse + vec3(lampSpec));
 
             if (plzWetRefl > 0.005) {
               vec3 reflCol = grdEvalMidnightNeonCol(vWorldPos.xz, uTime);
-              plzEmissive += reflCol * plzWetRefl * (0.30 + 0.64 * pFres) * uNightFactor * 0.60;
+              plzEmissive += reflCol * plzWetRefl * (0.04 + 0.62 * plzGrazing * (0.28 + 0.72 * pFres)) * uNightFactor * 0.52;
             }
           }
         }
@@ -994,6 +996,7 @@ export function createMedianMaterial() {
 
             vec3 medV = (cameraPosition - vWorldPos) / max(camDist, 0.001);
             float medFres = pow(max(1.0 - clamp(medV.y, 0.0, 1.0), 1e-5), 3.0);
+            float medGrazing = smoothstep(0.62, 0.14, clamp(medV.y, 0.0, 1.0));
             if (medSkyRefl > 0.005) {
               float mSunGlint = pow(max(dot(reflect(-medV, vec3(0.0, 1.0, 0.0)), normalize(uSunDir)), 1e-5), 22.0);
               vec3 mSky = uSkyTint * (0.24 + 0.44 * medFres) * (1.0 - uNightFactor * 0.80);
@@ -1003,11 +1006,11 @@ export function createMedianMaterial() {
             if (uNightFactor > 0.01) {
               vec4 lampInfo = grdEvalNightLampPool(vWorldPos.xz, medAnisoFwW);
               vec3 lampDiffuse = medCol * 1.15 * (0.34 + 0.16 * effWet);
-              float lampSpec = (0.10 * effWet + 0.34 * medWetPuddle) * (0.35 + 0.65 * medFres) * 0.78;
+              float lampSpec = (0.10 * effWet + 0.34 * medWetPuddle) * (0.16 + 0.84 * medGrazing * (0.35 + 0.65 * medFres)) * 0.78;
               medEmissive += lampInfo.rgb * lampInfo.a * uNightFactor * (lampDiffuse + vec3(lampSpec));
               if (medWetRefl > 0.005) {
                 vec3 reflCol = grdEvalMidnightNeonCol(vWorldPos.xz, uTime);
-                medEmissive += reflCol * medWetRefl * (0.30 + 0.64 * medFres) * uNightFactor * 0.60;
+                medEmissive += reflCol * medWetRefl * (0.04 + 0.62 * medGrazing * (0.28 + 0.72 * medFres)) * uNightFactor * 0.52;
               }
             }
           } else {

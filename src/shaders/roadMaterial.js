@@ -79,6 +79,8 @@ function createRoadUniforms() {
     uCarLightPos: { value: new THREE.Vector3(0.0, -1000.0, 0.0) },
     uCarLightDir: { value: new THREE.Vector3(0.0, 0.0, -1.0) },
     uCarLightOn: { value: 0.0 },
+    uRoadCraterCount: { value: 0 },
+    uRoadCraters: { value: Array.from({ length: 24 }, () => new THREE.Vector4(0, -9999, 0, 0)) },
   };
 }
 
@@ -113,7 +115,7 @@ export function createRoadMaterial() {
     polygonOffsetUnits: -2,
   });
 
-  mat.customProgramCacheKey = () => "nyc-gta-road-pbr-v12";
+  mat.customProgramCacheKey = () => "nyc-gta-road-pbr-v13";
 
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uNightFactor = uniforms.uNightFactor;
@@ -130,6 +132,8 @@ export function createRoadMaterial() {
     shader.uniforms.uCarLightPos = uniforms.uCarLightPos;
     shader.uniforms.uCarLightDir = uniforms.uCarLightDir;
     shader.uniforms.uCarLightOn = uniforms.uCarLightOn;
+    shader.uniforms.uRoadCraterCount = uniforms.uRoadCraterCount;
+    shader.uniforms.uRoadCraters = uniforms.uRoadCraters;
 
     shader.vertexShader = shader.vertexShader
       .replace(
@@ -168,6 +172,8 @@ export function createRoadMaterial() {
         uniform vec3 uCarLightPos;
         uniform vec3 uCarLightDir;
         uniform float uCarLightOn;
+        uniform int uRoadCraterCount;
+        uniform vec4 uRoadCraters[24];
         varying vec4 vMeta;
         varying vec2 vRoadUv;
         varying vec3 vWorldPos;
@@ -463,6 +469,25 @@ export function createRoadMaterial() {
         float roadCamDist = length(cameraPosition - vWorldPos);
         vec3 nW = normalize(vWorldNrm);
         float effWet = clamp(max(uWetness, uRain), 0.0, 1.0);
+
+        // 3D sunken road crater cutouts & scorch rim (vertical band preserves elevated viaducts overhead!)
+        float craterScorch = 0.0;
+        if (uRoadCraterCount > 0) {
+          for (int ci = 0; ci < 24; ci++) {
+            if (ci >= uRoadCraterCount) break;
+            vec4 rc = uRoadCraters[ci];
+            if (rc.w <= 0.1 || abs(vWorldPos.y - rc.y) > 3.5) continue;
+            vec2 rOff = vWorldPos.xz - rc.xz;
+            float rD2 = dot(rOff, rOff);
+            float cutR = rc.w * 0.85;
+            if (rD2 < cutR * cutR) discard;
+            float outerR = rc.w * 1.55;
+            if (rD2 < outerR * outerR) {
+              float rd = sqrt(rD2);
+              craterScorch = max(craterScorch, 1.0 - smoothstep(cutR, outerR, rd));
+            }
+          }
+        }
 
         // =========================================================================
         // EXACT Uint8x4 v7 BITFIELD DECODING (#298 Contract)
@@ -1170,13 +1195,17 @@ export function createRoadMaterial() {
         float roadSkyRefl = 0.16 * effWet + 0.84 * roadWetPuddle;
         if (effWet > 0.005) {
           float asphaltDark = mix(1.0, 0.64, effWet);
-          float paintDark = mix(1.0, 0.84, effWet);
-          roadCol *= mix(asphaltDark, paintDark, anyPaint * 0.78);
-          roadCol *= mix(1.0, 0.80, roadWetPuddle * (1.0 - anyPaint * 0.5));
+          float paintDark = mix(1.0, 0.94, effWet);
+          roadCol *= mix(asphaltDark, paintDark, anyPaint * 0.84);
+          roadCol *= mix(1.0, 0.80, roadWetPuddle * (1.0 - anyPaint * 0.62));
 
           // Smoothly flatten dry aggregate micro-bump inside puddles + seamless raindrop ripples (< 55m)
           worldBumpXZ *= (1.0 - roadWetPuddle * 0.88);
           worldBumpXZ += roadEvalRainRippleBump(vWorldPos.xz, uTime, roadCamDist, maxFwWorld, uRain, roadWetPuddle);
+        }
+
+        if (craterScorch > 0.005) {
+          roadCol = mix(roadCol, vec3(0.022, 0.020, 0.018), craterScorch * 0.72);
         }
 
         diffuseColor.rgb = roadCol;
@@ -1210,6 +1239,8 @@ export function createRoadMaterial() {
         // =========================================================================
         vec3 roadV = (cameraPosition - vWorldPos) / max(roadCamDist, 0.001);
         float roadFresnel = pow(max(1.0 - clamp(roadV.y, 0.0, 1.0), 1e-5), 3.0);
+        // Steep overhead tactical camera attenuates blurred neon reflections so crosswalks & lanes stay razor-sharp!
+        float grazingAngle = smoothstep(0.62, 0.14, clamp(roadV.y, 0.0, 1.0));
 
         if (roadSkyRefl > 0.005) {
           float sunAlign = pow(max(dot(reflect(-roadV, vec3(0.0, 1.0, 0.0)), normalize(uSunDir)), 1e-5), 22.0);
@@ -1223,15 +1254,15 @@ export function createRoadMaterial() {
           vec3 streetLampCol = lampInfo.rgb;
           float roadNightPool = lampInfo.a * (isParkDrive ? 0.64 : 1.0);
 
-          // Albedo-modulated diffuse lamp pool + continuous world-space wet spec (ZERO wheelTrack jumps!)
-          vec3 lampDiffuse = mix(roadCol, vec3(0.14), 0.12) * 2.4 * (0.34 + 0.16 * effWet);
+          // Albedo-modulated diffuse lamp pool + retro-reflective markings + grazing-safe wet spec
+          vec3 lampDiffuse = mix(roadCol, vec3(0.14), 0.12) * 2.4 * (0.34 + 0.16 * effWet) + vec3(0.18, 0.17, 0.15) * anyPaint;
           float lampSpec = cobbleCrownMask * 0.06 * (1.0 - effWet) * roadFresnel
-                         + (0.10 * effWet + 0.34 * roadWetPuddle) * (0.35 + 0.65 * roadFresnel);
+                         + (0.10 * effWet + 0.34 * roadWetPuddle) * (0.16 + 0.84 * grazingAngle * (0.35 + 0.65 * roadFresnel));
           roadEmissive += streetLampCol * roadNightPool * uNightFactor * (lampDiffuse + vec3(lampSpec));
 
           if (roadWetRefl > 0.005) {
             vec3 reflCol = roadEvalMidnightNeonCol(vWorldPos.xz, uTime);
-            roadEmissive += reflCol * roadWetRefl * (0.30 + 0.64 * roadFresnel) * uNightFactor * 0.60;
+            roadEmissive += reflCol * roadWetRefl * (0.04 + 0.62 * grazingAngle * (0.28 + 0.72 * roadFresnel)) * uNightFactor * 0.56;
           }
         }
 
@@ -1340,7 +1371,7 @@ export function createRoadMarkingsMaterial() {
     polygonOffsetUnits: -4,
   });
 
-  mat.customProgramCacheKey = () => "nyc-gta-road-markings-pbr-v14";
+  mat.customProgramCacheKey = () => "nyc-gta-road-markings-pbr-v15";
 
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uNightFactor = uniforms.uNightFactor;
@@ -1357,6 +1388,8 @@ export function createRoadMarkingsMaterial() {
     shader.uniforms.uCarLightPos = uniforms.uCarLightPos;
     shader.uniforms.uCarLightDir = uniforms.uCarLightDir;
     shader.uniforms.uCarLightOn = uniforms.uCarLightOn;
+    shader.uniforms.uRoadCraterCount = uniforms.uRoadCraterCount;
+    shader.uniforms.uRoadCraters = uniforms.uRoadCraters;
 
     shader.vertexShader = shader.vertexShader
       .replace(
@@ -1395,6 +1428,8 @@ export function createRoadMarkingsMaterial() {
         uniform vec3 uCarLightPos;
         uniform vec3 uCarLightDir;
         uniform float uCarLightOn;
+        uniform int uRoadCraterCount;
+        uniform vec4 uRoadCraters[24];
         varying vec4 vMeta;
         varying vec2 vRoadUv;
         varying vec3 vWorldPos;
@@ -1647,6 +1682,18 @@ export function createRoadMarkingsMaterial() {
         float mkCamDist = length(cameraPosition - vWorldPos);
         vec3 nW = normalize(vWorldNrm);
         float effWet = clamp(max(uWetness, uRain), 0.0, 1.0);
+
+        // Cut road markings inside 3D craters (same band as road surface)
+        if (uRoadCraterCount > 0) {
+          for (int ci = 0; ci < 24; ci++) {
+            if (ci >= uRoadCraterCount) break;
+            vec4 rc = uRoadCraters[ci];
+            if (rc.w <= 0.1 || abs(vWorldPos.y - rc.y) > 3.5) continue;
+            vec2 rOff = vWorldPos.xz - rc.xz;
+            float cutR = rc.w * 0.85;
+            if (dot(rOff, rOff) < cutR * cutR) discard;
+          }
+        }
 
         float roadWidthM = max(vMeta.x * 32.0, 3.2);
         int roadFlags = int(floor(vMeta.y * 255.0 + 0.5));
@@ -1944,8 +1991,8 @@ export function createRoadMarkingsMaterial() {
         float mkSkyRefl = 0.16 * effWet + 0.84 * mkWetPuddle;
         float mkMirrorScale = mix(0.92, 0.78, solidPaintWeight);
 
-        markCol *= mix(1.0, mix(0.74, 0.84, solidPaintWeight), effWet);
-        markCol *= mix(1.0, mix(0.82, 0.90, solidPaintWeight), mkWetPuddle);
+        markCol *= mix(1.0, mix(0.74, 0.94, solidPaintWeight), effWet);
+        markCol *= mix(1.0, mix(0.82, 0.94, solidPaintWeight), mkWetPuddle);
         diffuseColor.rgb = markCol;
         diffuseColor.a = markAlpha;
 
@@ -1960,6 +2007,7 @@ export function createRoadMarkingsMaterial() {
 
         vec3 mkV = (cameraPosition - vWorldPos) / max(mkCamDist, 0.001);
         float mkFresnel = pow(max(1.0 - clamp(mkV.y, 0.0, 1.0), 1e-5), 3.0);
+        float mkGrazing = smoothstep(0.62, 0.14, clamp(mkV.y, 0.0, 1.0));
 
         if (mkSkyRefl > 0.005) {
           float sunAlign = pow(max(dot(reflect(-mkV, vec3(0.0, 1.0, 0.0)), normalize(uSunDir)), 1e-5), 22.0);
@@ -1968,19 +2016,19 @@ export function createRoadMarkingsMaterial() {
           mkEmissive += (puddleSky + puddleSun) * mkSkyRefl * 0.54 * mkMirrorScale;
         }
 
-        // Unified continuous world-space night streetlamp pool + Midnight Neon reflections (bit-identical to roads!)
+        // Unified continuous world-space night streetlamp pool + grazing-clamped neon reflections
         if (uNightFactor > 0.01) {
           vec4 lampInfo = mkEvalNightLampPool(vWorldPos.xz, mkAnisoFwW);
           vec3 streetLampCol = lampInfo.rgb;
           float roadNightPool = lampInfo.a * (isParkDrive ? 0.64 : 1.0);
 
-          vec3 lampDiffuse = markCol * 2.1 * (0.34 + 0.16 * effWet);
-          float lampSpec = (0.10 * effWet + 0.34 * mkWetPuddle) * (0.35 + 0.65 * mkFresnel) * mkMirrorScale;
+          vec3 lampDiffuse = markCol * 2.1 * (0.34 + 0.16 * effWet) + vec3(0.20, 0.19, 0.16) * solidPaintWeight;
+          float lampSpec = (0.10 * effWet + 0.34 * mkWetPuddle) * (0.16 + 0.84 * mkGrazing * (0.35 + 0.65 * mkFresnel)) * mkMirrorScale;
           mkEmissive += streetLampCol * roadNightPool * uNightFactor * (lampDiffuse + vec3(lampSpec));
 
           if (mkWetRefl > 0.005) {
             vec3 reflCol = mkEvalMidnightNeonCol(vWorldPos.xz, uTime);
-            mkEmissive += reflCol * mkWetRefl * (0.30 + 0.64 * mkFresnel) * uNightFactor * 0.60 * mkMirrorScale;
+            mkEmissive += reflCol * mkWetRefl * (0.04 + 0.62 * mkGrazing * (0.28 + 0.72 * mkFresnel)) * uNightFactor * 0.56 * mkMirrorScale;
           }
         }
 

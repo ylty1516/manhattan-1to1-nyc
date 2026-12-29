@@ -2767,6 +2767,9 @@ export function createPlayerVehicle(options = {}) {
   let collideWorldPropsCb = typeof options.collideWorldProps === "function" ? options.collideWorldProps : null;
   let tunnelWaterfrontSys = options.tunnelAndWaterfrontSystem || null;
   let buildingDestructionSys = options.buildingDestruction || null;
+  let roadCratersSys = options.roadCraters || null;
+  let currentCraterSlowdown = 1.0;
+  let currentInCrater = false;
 
   const onVehicleChangeCb = typeof options.onVehicleChange === "function" ? options.onVehicleChange : null;
   const onCameraModeChangeCb = typeof options.onCameraModeChange === "function" ? options.onCameraModeChange : null;
@@ -3500,10 +3503,37 @@ export function createPlayerVehicle(options = {}) {
     ) {
       const rRes = buildingDestructionSys.sampleRubbleHeight(x, z);
       if (rRes && rRes.onRubble && Number.isFinite(rRes.y) && rRes.y > out.y) {
-        out.y = rRes.y;
-        out.isSidewalk = false;
-        out.type = "rubble";
+        const localH = rRes.y - out.y;
+        // Tall tactical rubble cores block cars cleanly; skirts (< 1.05m) remain bumpy & driveable
+        if (localH <= 1.05) {
+          out.y = rRes.y;
+          out.isSidewalk = false;
+          out.type = "rubble";
+        } else {
+          out.type = "rubble_tall";
+        }
       }
+    }
+
+    // Apply true 3D sunken road crater depth offset & rim bump (surface roads only)
+    if (
+      !out.onElevated &&
+      !out.onTunnel &&
+      roadCratersSys &&
+      typeof roadCratersSys.sampleCraterAt === "function"
+    ) {
+      const cRes = roadCratersSys.sampleCraterAt(x, z);
+      if (cRes && cRes.inCrater) {
+        out.y += cRes.depthOffset + cRes.rimBump;
+        out.craterSlowdown = cRes.slowdown;
+        out.inCrater = true;
+      } else {
+        out.craterSlowdown = 1.0;
+        out.inCrater = false;
+      }
+    } else {
+      out.craterSlowdown = 1.0;
+      out.inCrater = false;
     }
     return out;
   }
@@ -5367,8 +5397,10 @@ export function createPlayerVehicle(options = {}) {
     const surfaceStep = targetY - prevSurfaceY;
     const onSidewalkNow = _surfCenter.isSidewalk;
     const onRubbleNow = currentSurfaceType === "rubble";
+    currentInCrater = Boolean(_surfCenter.inCrater);
+    currentCraterSlowdown = Number.isFinite(_surfCenter.craterSlowdown) ? _surfCenter.craterSlowdown : 1.0;
     const onSmoothRamp =
-      (_surfCenter.onElevated || _surfCenter.onTunnel || onRubbleNow) && Math.abs(surfaceStep) < 1.35;
+      (_surfCenter.onElevated || _surfCenter.onTunnel || onRubbleNow || currentInCrater) && Math.abs(surfaceStep) < 1.35;
 
     if (posY > targetY + 0.52 && !onSmoothRamp) {
       isAirborne = true;
@@ -5408,6 +5440,15 @@ export function createPlayerVehicle(options = {}) {
         const rubbleShake = clamp(horizSpd / 22.0, 0.08, 0.45);
         suspBounceVel += Math.sin(sirenClock * 38.0) * rubbleShake * 0.55;
         suspRollVel += Math.cos(sirenClock * 29.0) * rubbleShake * 0.35;
+      }
+      if (currentInCrater && horizSpd > 1.0) {
+        // Tactile jolt + drag damping inside 3D sunken road craters
+        const jolt = clamp(horizSpd / 18.0, 0.14, 0.65);
+        suspBounceVel += Math.sin(sirenClock * 42.0) * jolt * 0.72;
+        suspRollVel += Math.cos(sirenClock * 31.0) * jolt * 0.42;
+        const damp = Math.pow(currentCraterSlowdown, dt * 3.0);
+        velX *= damp;
+        velZ *= damp;
       }
       // Guard against deep void-sink (> 1.5m below road) without causing 1-frame pops on normal seams/curbs!
       if (targetY - posY > 1.5) posY = targetY - 0.18;
@@ -5760,6 +5801,10 @@ export function createPlayerVehicle(options = {}) {
     buildingDestructionSys = sys || null;
   }
 
+  function setRoadCratersSystem(sys) {
+    roadCratersSys = sys || null;
+  }
+
   function addCameraShake(amount) {
     if (!Number.isFinite(amount) || amount <= 0) return camShake;
     camShake = Math.min(0.75, camShake + amount);
@@ -5988,6 +6033,7 @@ export function createPlayerVehicle(options = {}) {
     setCallbacks,
     setTunnelAndWaterfrontSystem,
     setBuildingDestructionSystem,
+    setRoadCratersSystem,
     addCameraShake,
     triggerHitKick,
     whenReady,

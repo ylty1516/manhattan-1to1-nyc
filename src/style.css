@@ -58,7 +58,7 @@ body {
   position: fixed;
   inset: 0;
   pointer-events: none;
-  z-index: 20;
+  z-index: 40;
 }
 
 .glass-panel {
@@ -434,8 +434,8 @@ body.ui-hidden #streaming-pill {
 
 #streaming-pill {
   position: fixed;
-  bottom: 50px;
-  right: 18px;
+  top: 56px;
+  left: 16px;
   z-index: 22;
   display: flex;
   align-items: center;
@@ -451,7 +451,7 @@ body.ui-hidden #streaming-pill {
   font-size: 10.5px;
   font-variant-numeric: tabular-nums;
   box-shadow: 0 6px 18px rgba(4, 9, 18, 0.34);
-  transition: opacity 0.45s ease, bottom 0.25s ease;
+  transition: opacity 0.45s ease, top 0.25s ease;
   pointer-events: none;
   white-space: nowrap;
 }
@@ -461,7 +461,7 @@ body.ui-hidden #streaming-pill {
 }
 
 body.nyc-driving-active #streaming-pill {
-  bottom: 196px;
+  top: 64px;
 }
 
 .stream-dot {

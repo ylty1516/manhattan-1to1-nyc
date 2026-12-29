@@ -161,12 +161,35 @@ export function createCameraController(camera, domElement, sampleTerrain) {
   orbit.rotateSpeed = 0.85;
   orbit.panSpeed = 1.05;
 
+  const DEFAULT_FOV = camera.fov || 50;
+  const TACTICAL_FOV = 34;
+  const TACTICAL_DEFAULT_YAW = -0.504; // -28.9 deg aligned to Manhattan grid
+  const TACTICAL_DEFAULT_PITCH = (56 * Math.PI) / 180; // 0.977 rad
+  const TACTICAL_ATLAS_PITCH = (74 * Math.PI) / 180; // 1.292 rad
+  const TACTICAL_ATLAS_SPAN = 390;
+
   let mode = "orbit";
   let flyAnim = null;
   let tourTime = 0;
   let zoomVelocity = 0;
   let streetEyeHeight = STREET_EYE_ABOVE_SIDEWALK;
   let onModeChangeCb = null;
+  let onTacticalRightClickCb = null;
+
+  // 56 deg telephoto tactical RTS camera state (inspired by orbit.gd)
+  const tacticalFocus = new THREE.Vector3(0, 0, -400);
+  const tacticalTarget = new THREE.Vector3(0, 0, -400);
+  let tacticalYaw = TACTICAL_DEFAULT_YAW;
+  let tacticalPitch = TACTICAL_DEFAULT_PITCH;
+  let tacticalSpan = 148;
+  let tacticalZoom = 148;
+  let tacticalAtlasSaved = null;
+  let tacDragBtn = -1;
+  let tacDownX = 0;
+  let tacDownY = 0;
+  let tacLastX = 0;
+  let tacLastY = 0;
+  let tacMoved = false;
 
   // Ride-Taxi provider & zero-allocation GTA damping scratch state
   let taxiProvider = null;
@@ -212,11 +235,25 @@ export function createCameraController(camera, domElement, sampleTerrain) {
     isPointerLooking = false;
   });
 
-  // Smooth exponential damped wheel zoom in orbit mode (replaces choppy single-frame OrbitControls wheel steps!)
+  // Smooth exponential damped wheel zoom in orbit & tactical modes
   domElement.addEventListener(
     "wheel",
     (e) => {
-      if (mode !== "orbit" || e.target !== domElement) return;
+      if (e.target !== domElement) return;
+      if (mode === "tactical") {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        if (tacticalAtlasSaved) {
+          if (e.deltaY < 0) toggleTacticalAtlas();
+          return;
+        }
+        const dir = Math.sign(e.deltaY);
+        if (dir !== 0) {
+          tacticalZoom = THREE.MathUtils.clamp(tacticalZoom * Math.pow(1.11, dir), 36, 360);
+        }
+        return;
+      }
+      if (mode !== "orbit") return;
       e.preventDefault();
       e.stopImmediatePropagation();
       if (flyAnim) flyAnim = null;
@@ -228,7 +265,21 @@ export function createCameraController(camera, domElement, sampleTerrain) {
     { passive: false, capture: true }
   );
 
+  domElement.addEventListener("contextmenu", (e) => {
+    if (mode === "tactical") e.preventDefault();
+  });
+
   domElement.addEventListener("pointerdown", (e) => {
+    if (mode === "tactical") {
+      tacDragBtn = e.button;
+      tacDownX = e.clientX;
+      tacDownY = e.clientY;
+      tacLastX = e.clientX;
+      tacLastY = e.clientY;
+      tacMoved = false;
+      if (flyAnim) flyAnim = null;
+      return;
+    }
     if (mode === "fly" || mode === "street" || mode === "taxi") {
       if (e.button === 0 || e.button === 2) {
         isPointerLooking = true;
@@ -239,10 +290,37 @@ export function createCameraController(camera, domElement, sampleTerrain) {
     }
     if (flyAnim) flyAnim = null; // User interaction cancels automated glide
   });
-  window.addEventListener("pointerup", () => {
+  window.addEventListener("pointerup", (e) => {
+    if (mode === "tactical" && tacDragBtn !== -1) {
+      const wasRight = tacDragBtn === 2;
+      const distMoved = Math.hypot(e.clientX - tacDownX, e.clientY - tacDownY);
+      const isTap = !tacMoved && distMoved < 6;
+      tacDragBtn = -1;
+      tacMoved = false;
+      if (wasRight && isTap && e.target === domElement && onTacticalRightClickCb) {
+        onTacticalRightClickCb(e.clientX, e.clientY);
+      }
+    }
     isPointerLooking = false;
   });
   window.addEventListener("pointermove", (e) => {
+    if (mode === "tactical" && tacDragBtn !== -1) {
+      const dx = e.clientX - tacLastX;
+      const dy = e.clientY - tacLastY;
+      tacLastX = e.clientX;
+      tacLastY = e.clientY;
+      if (!tacMoved && Math.hypot(e.clientX - tacDownX, e.clientY - tacDownY) >= 6) {
+        tacMoved = true;
+      }
+      if (!tacMoved || tacticalAtlasSaved) return;
+      if (tacDragBtn === 2) {
+        tacticalYaw -= dx * 0.0042;
+      } else if (tacDragBtn === 1 || (tacDragBtn === 0 && e.altKey)) {
+        tacticalYaw -= dx * 0.0034;
+        tacticalPitch = THREE.MathUtils.clamp(tacticalPitch + dy * 0.0032, 0.558, 1.396);
+      }
+      return;
+    }
     if (!isPointerLooking) return;
     const dx = e.clientX - lastMouseX;
     const dy = e.clientY - lastMouseY;
@@ -348,13 +426,121 @@ export function createCameraController(camera, domElement, sampleTerrain) {
     syncAnglesFromCamera();
   }
 
+  function applyTacticalTransform() {
+    const halfFovRad = THREE.MathUtils.degToRad(camera.fov * 0.5);
+    const dist = Math.max(92, (tacticalSpan * 0.5) / Math.tan(halfFovRad));
+    const horiz = dist * Math.cos(tacticalPitch);
+    const vert = dist * Math.sin(tacticalPitch);
+    const baseY = Math.max(0.5, sampleTerrain(tacticalFocus.x, tacticalFocus.z)) + SIDEWALK_ELEV_OFFSET;
+    tacticalFocus.y = baseY;
+    orbit.target.set(tacticalFocus.x, baseY + 1.5, tacticalFocus.z);
+    camera.position.set(
+      tacticalFocus.x + Math.sin(tacticalYaw) * horiz,
+      baseY + 1.5 + vert,
+      tacticalFocus.z + Math.cos(tacticalYaw) * horiz
+    );
+    camera.lookAt(orbit.target);
+  }
+
+  function syncFovForMode(nextMode) {
+    const targetFov = nextMode === "tactical" ? TACTICAL_FOV : DEFAULT_FOV;
+    if (Math.abs(camera.fov - targetFov) > 0.01) {
+      camera.fov = targetFov;
+      camera.updateProjectionMatrix();
+    }
+  }
+
+  function setTacticalPose(x, z, opts = {}) {
+    mode = "tactical";
+    flyAnim = null;
+    zoomVelocity = 0;
+    orbit.enabled = false;
+    tacticalAtlasSaved = null;
+    if (Number.isFinite(x)) tacticalFocus.x = x;
+    if (Number.isFinite(z)) tacticalFocus.z = z;
+    tacticalTarget.copy(tacticalFocus);
+    tacticalYaw = Number.isFinite(opts.yaw) ? opts.yaw : TACTICAL_DEFAULT_YAW;
+    tacticalPitch = THREE.MathUtils.clamp(
+      Number.isFinite(opts.pitch) ? opts.pitch : TACTICAL_DEFAULT_PITCH,
+      0.558,
+      1.396
+    );
+    const nextSpan = THREE.MathUtils.clamp(
+      Number.isFinite(opts.span) ? opts.span : 148,
+      36,
+      390
+    );
+    tacticalSpan = nextSpan;
+    tacticalZoom = nextSpan;
+    if (opts.atlas) {
+      tacticalAtlasSaved = {
+        x: tacticalFocus.x,
+        z: tacticalFocus.z,
+        yaw: tacticalYaw,
+        pitch: tacticalPitch,
+        span: tacticalSpan,
+      };
+      tacticalPitch = TACTICAL_ATLAS_PITCH;
+      tacticalSpan = TACTICAL_ATLAS_SPAN;
+      tacticalZoom = TACTICAL_ATLAS_SPAN;
+    }
+    syncFovForMode("tactical");
+    applyTacticalTransform();
+    if (onModeChangeCb) onModeChangeCb(mode);
+  }
+
+  function toggleTacticalAtlas() {
+    if (mode !== "tactical") {
+      setTacticalPose(orbit.target.x, orbit.target.z, { atlas: true });
+      return true;
+    }
+    if (tacticalAtlasSaved) {
+      const s = tacticalAtlasSaved;
+      tacticalAtlasSaved = null;
+      tacticalFocus.set(s.x, tacticalFocus.y, s.z);
+      tacticalTarget.copy(tacticalFocus);
+      tacticalYaw = s.yaw;
+      tacticalPitch = s.pitch;
+      tacticalSpan = s.span;
+      tacticalZoom = s.span;
+      applyTacticalTransform();
+      if (onModeChangeCb) onModeChangeCb(mode);
+      return false;
+    }
+    tacticalAtlasSaved = {
+      x: tacticalFocus.x,
+      z: tacticalFocus.z,
+      yaw: tacticalYaw,
+      pitch: tacticalPitch,
+      span: tacticalSpan,
+    };
+    tacticalPitch = TACTICAL_ATLAS_PITCH;
+    tacticalSpan = TACTICAL_ATLAS_SPAN;
+    tacticalZoom = TACTICAL_ATLAS_SPAN;
+    applyTacticalTransform();
+    if (onModeChangeCb) onModeChangeCb(mode);
+    return true;
+  }
+
   function setMode(newMode) {
+    const prevMode = mode;
     mode = newMode;
     flyAnim = null;
     zoomVelocity = 0;
-    if (mode === "orbit") {
+    syncFovForMode(mode);
+    if (mode !== "tactical") tacticalAtlasSaved = null;
+    if (mode === "tactical") {
+      orbit.enabled = false;
+      if (prevMode !== "tactical") {
+        tacticalFocus.set(orbit.target.x, 0, orbit.target.z);
+        tacticalTarget.copy(tacticalFocus);
+        tacticalPitch = TACTICAL_DEFAULT_PITCH;
+        tacticalSpan = THREE.MathUtils.clamp(tacticalSpan, 80, 220);
+        tacticalZoom = tacticalSpan;
+      }
+      applyTacticalTransform();
+    } else if (mode === "orbit") {
       orbit.enabled = true;
-      // Place orbit target cleanly in front of current view direction
       camera.getWorldDirection(tmpDir);
       const dist = THREE.MathUtils.clamp(camera.position.y * 1.6, 80, 900);
       orbit.target.copy(camera.position).addScaledVector(tmpDir, dist);
@@ -428,6 +614,8 @@ export function createCameraController(camera, domElement, sampleTerrain) {
     mode = "street";
     flyAnim = null;
     zoomVelocity = 0;
+    tacticalAtlasSaved = null;
+    syncFovForMode("street");
     orbit.enabled = false;
     streetEyeHeight = STREET_EYE_ABOVE_SIDEWALK;
     frameStreetLevel(x, z, { lookAtX: x, lookAtZ: z, lookAtHeight });
@@ -438,6 +626,8 @@ export function createCameraController(camera, domElement, sampleTerrain) {
     mode = "street";
     flyAnim = null;
     zoomVelocity = 0;
+    tacticalAtlasSaved = null;
+    syncFovForMode("street");
     orbit.enabled = false;
     streetEyeHeight = Number.isFinite(eyeAboveSidewalk) ? eyeAboveSidewalk : STREET_EYE_ABOVE_SIDEWALK;
     const sidewalkY = Math.max(0.5, sampleTerrain(x, z)) + SIDEWALK_ELEV_OFFSET;
@@ -475,6 +665,36 @@ export function createCameraController(camera, domElement, sampleTerrain) {
         flyAnim = null;
         if (mode !== "orbit") syncAnglesFromCamera();
       }
+      return;
+    }
+
+    if (mode === "tactical") {
+      if (!tacticalAtlasSaved) {
+        const fast = keys.has("ShiftLeft") || keys.has("ShiftRight") ? 1.8 : 1.0;
+        let dx = 0;
+        let dz = 0;
+        if (keys.has("KeyD") || keys.has("ArrowRight")) dx += 1;
+        if (keys.has("KeyA") || keys.has("ArrowLeft")) dx -= 1;
+        if (keys.has("KeyS") || keys.has("ArrowDown")) dz += 1;
+        if (keys.has("KeyW") || keys.has("ArrowUp")) dz -= 1;
+        if (dx !== 0 || dz !== 0) {
+          const inv = 1.0 / Math.hypot(dx, dz);
+          dx *= inv;
+          dz *= inv;
+          const speed = Math.max(28, tacticalSpan * 0.55) * fast * safeDt;
+          const cy = Math.cos(tacticalYaw);
+          const sy = Math.sin(tacticalYaw);
+          tacticalTarget.x += (dx * cy + dz * sy) * speed;
+          tacticalTarget.z += (-dx * sy + dz * cy) * speed;
+        }
+        if (keys.has("KeyE")) tacticalYaw += 0.85 * fast * safeDt;
+        if (keys.has("KeyQ")) tacticalYaw -= 0.85 * fast * safeDt;
+        const blend = 1.0 - Math.exp(-safeDt * 12.0);
+        tacticalFocus.x = THREE.MathUtils.lerp(tacticalFocus.x, tacticalTarget.x, blend);
+        tacticalFocus.z = THREE.MathUtils.lerp(tacticalFocus.z, tacticalTarget.z, blend);
+        tacticalSpan = THREE.MathUtils.lerp(tacticalSpan, tacticalZoom, blend);
+      }
+      applyTacticalTransform();
       return;
     }
 
@@ -631,6 +851,18 @@ export function createCameraController(camera, domElement, sampleTerrain) {
     setMode,
     getMode: () => mode,
     onModeChange: (cb) => { onModeChangeCb = cb; },
+    setTacticalPose,
+    toggleTacticalAtlas,
+    isTacticalAtlas: () => Boolean(tacticalAtlasSaved),
+    getTacticalFocus: () => ({
+      x: tacticalFocus.x,
+      y: tacticalFocus.y,
+      z: tacticalFocus.z,
+      yaw: tacticalYaw,
+      pitch: tacticalPitch,
+      span: tacticalSpan,
+    }),
+    setOnTacticalRightClick: (cb) => { onTacticalRightClickCb = typeof cb === "function" ? cb : null; },
     setTaxiProvider,
     nextTaxi,
     getTaxiInfo: () => _taxiInfo,

@@ -67,25 +67,41 @@ export function createCityBuildingMaterial(options = {}) {
     uCollapseProg: { value: Array.from({ length: 8 }, () => new THREE.Vector4(0, 0, 0, 0)) },
     uCollapseTilt: { value: Array.from({ length: 8 }, () => new THREE.Vector4(0, 0, 0, 0)) },
     uCollapseCut: { value: Array.from({ length: 8 }, () => new THREE.Vector4(0, 0, 0, 0)) },
+    uRevealCount: { value: 0 },
+    uRevealSpheres: { value: Array.from({ length: 8 }, () => new THREE.Vector4(0, -9999, 0, 0)) },
   };
 
-  return buildCityBuildingMaterialWithUniforms(uniforms, enableDestruction);
+  return buildCityBuildingMaterialWithUniforms(uniforms, enableDestruction, enableDestruction);
 }
 
 /**
  * Create a lazy destructible building material sharing the EXACT same uniform references
- * as `sourceBuildingMat` (sky, sun, weather, shadows, craters, and collapse slots stay 100% synced).
+ * as `sourceBuildingMat` (sky, sun, weather, shadows, craters, collapse slots & X-ray reveal stay 100% synced).
  */
 export function createDestructibleBuildingMaterial(sourceBuildingMat) {
   const uniforms = sourceBuildingMat && sourceBuildingMat.userData && sourceBuildingMat.userData.uniforms;
   if (!uniforms) return createCityBuildingMaterial({ enableDestruction: true });
-  return buildCityBuildingMaterialWithUniforms(uniforms, true);
+  return buildCityBuildingMaterialWithUniforms(uniforms, true, true);
+}
+
+/**
+ * Create a tactical 56-deg foreground X-ray cutaway material (`nyc-city-building-pbr-v18-xray`).
+ * Only swapped onto the nearest <= 4 building chunks within <= 320m in tactical mode so distant
+ * skyline, driving, orbit & opening views keep 100% zero-discard Hardware Early-Z/Hi-Z!
+ */
+export function createTacticalBuildingMaterial(sourceBuildingMat) {
+  const uniforms = sourceBuildingMat && sourceBuildingMat.userData && sourceBuildingMat.userData.uniforms;
+  if (!uniforms) {
+    const base = createCityBuildingMaterial({ enableDestruction: false });
+    return buildCityBuildingMaterialWithUniforms(base.userData.uniforms, false, true);
+  }
+  return buildCityBuildingMaterialWithUniforms(uniforms, false, true);
 }
 
 /**
  * Create a uniform-linked clone of `buildingMat` for pooled falling upper-tower sections.
  * Reuses the EXACT live environment/sky/sun/weather/shadow/DataArrayTexture uniform refs and the
- * EXACT same cached clean zero-discard WebGLProgram (`nyc-city-building-pbr-v17-clean`, 0 extra compiles!).
+ * EXACT same cached clean zero-discard WebGLProgram (`nyc-city-building-pbr-v18-clean`, 0 extra compiles!).
  */
 export function createFallingSectionBuildingMaterial(sourceBuildingMat = null) {
   const srcU = sourceBuildingMat && sourceBuildingMat.userData && sourceBuildingMat.userData.uniforms;
@@ -113,12 +129,14 @@ export function createFallingSectionBuildingMaterial(sourceBuildingMat = null) {
     uCollapseProg: { value: Array.from({ length: 8 }, () => new THREE.Vector4(0, 0, 0, 0)) },
     uCollapseTilt: { value: Array.from({ length: 8 }, () => new THREE.Vector4(0, 0, 0, 0)) },
     uCollapseCut: { value: Array.from({ length: 8 }, () => new THREE.Vector4(0, 0, 0, 0)) },
+    uRevealCount: { value: 0 },
+    uRevealSpheres: { value: Array.from({ length: 8 }, () => new THREE.Vector4(0, -9999, 0, 0)) },
   };
 
-  return buildCityBuildingMaterialWithUniforms(uniforms, false);
+  return buildCityBuildingMaterialWithUniforms(uniforms, false, false);
 }
 
-function buildCityBuildingMaterialWithUniforms(uniforms, enableDestruction = true) {
+function buildCityBuildingMaterialWithUniforms(uniforms, enableDestruction = true, enableReveal = false) {
   const mat = new THREE.MeshStandardMaterial({
     vertexColors: true,
     roughness: 0.85,
@@ -128,7 +146,11 @@ function buildCityBuildingMaterialWithUniforms(uniforms, enableDestruction = tru
   });
 
   mat.customProgramCacheKey = () =>
-    enableDestruction ? "nyc-city-building-pbr-v17-dmg" : "nyc-city-building-pbr-v17-clean";
+    enableDestruction
+      ? "nyc-city-building-pbr-v18-dmg"
+      : enableReveal
+        ? "nyc-city-building-pbr-v18-xray"
+        : "nyc-city-building-pbr-v18-clean";
 
   mat.onBeforeCompile = (shader) => {
     shader.uniforms.uNightFactor = uniforms.uNightFactor;
@@ -143,6 +165,10 @@ function buildCityBuildingMaterialWithUniforms(uniforms, enableDestruction = tru
     shader.uniforms.uShadowFadeRadius = uniforms.uShadowFadeRadius;
     shader.uniforms.uArchAlbedoRoughArray = uniforms.uArchAlbedoRoughArray;
     shader.uniforms.uArchNormalAOArray = uniforms.uArchNormalAOArray;
+    if (enableReveal) {
+      shader.uniforms.uRevealCount = uniforms.uRevealCount;
+      shader.uniforms.uRevealSpheres = uniforms.uRevealSpheres;
+    }
     if (enableDestruction) {
       shader.uniforms.uDamageCount = uniforms.uDamageCount;
       shader.uniforms.uDamageSpheres = uniforms.uDamageSpheres;
@@ -275,7 +301,39 @@ function buildCityBuildingMaterialWithUniforms(uniforms, enableDestruction = tru
         vWorldPos = (modelMatrix * vec4(transformed, 1.0)).xyz;
         vWorldNrm = normalize(mat3(modelMatrix) * objectNormal);`;
 
-    const fragDamageDecls = enableDestruction
+    const fragRevealDecls = enableReveal
+      ? `        uniform int uRevealCount;
+        uniform vec4 uRevealSpheres[8];`
+      : "";
+
+    const fragRevealBlock = enableReveal
+      ? `        // IGN blue-noise tactical foreground building cutaway (preserves cast shadows & Early-Z outside active chunks!)
+        if (uRevealCount > 0) {
+          vec3 rvToCam = cameraPosition - vWorldPos;
+          float rvCamDist = max(length(rvToCam), 0.001);
+          vec3 rvEye = rvToCam / rvCamDist;
+          float rvHide = 0.0;
+          for (int ri = 0; ri < 8; ri++) {
+            if (ri >= uRevealCount) break;
+            vec4 rSph = uRevealSpheres[ri];
+            if (rSph.w <= 0.1 || vWorldPos.y <= rSph.y + 2.4) continue;
+            vec3 rvV = vWorldPos - rSph.xyz;
+            float rvFront = dot(rvV, rvEye);
+            if (rvFront > 1.8 && rvFront < 185.0) {
+              vec3 rvRel = rvV - rvEye * rvFront;
+              float rvD2 = dot(rvRel, rvRel);
+              float rvR2 = rSph.w * rSph.w;
+              rvHide = max(rvHide, 1.0 - smoothstep(rvR2 * 0.36, rvR2, rvD2));
+            }
+          }
+          if (rvHide > 0.005) {
+            float rvIgn = fract(52.9829189 * fract(dot(floor(gl_FragCoord.xy), vec2(0.06711056, 0.00583715))));
+            if (rvIgn < rvHide * 0.92) discard;
+          }
+        }`
+      : "";
+
+    const fragDamageDecls = `${enableDestruction
       ? `        uniform int uDamageCount;
         uniform vec4 uDamageSpheres[8];
         uniform vec4 uDamageMeta[8];
@@ -285,7 +343,8 @@ function buildCityBuildingMaterialWithUniforms(uniforms, enableDestruction = tru
         uniform vec4 uCollapseProg[8];
         uniform vec4 uCollapseCut[8];
         varying vec3 vPreTiltPos;`
-      : "";
+      : ""}
+${fragRevealDecls}`;
 
     const fragCrackHelper = enableDestruction
       ? `        // Crisp piecewise-linear angular masonry fracture crack along an irregular ray (zero wavy loops, zero inverse trig!)
@@ -648,6 +707,7 @@ ${fragCrackHelper}
         vec2 uvFwRaw = min(abs(dUdxWall) + abs(dUdyWall), vec2(25.0));
         vec2 roofFwRaw = min(abs(dUdxRoof) + abs(dUdyRoof), vec2(25.0));
 
+${fragRevealBlock}
 ${fragCollapseCutBlock}
 
         // Exact integer quantization of Uint8 vMeta (eliminates GPU +/-1 ULP jitter)
@@ -731,7 +791,13 @@ ${fragCollapseCutBlock}
             roofDryRough = 0.72;
           }
           vec3 baseRoof = mix(min(diffuseColor.rgb, vec3(0.32)) * 0.65, roofAlbedo, 0.82);
-          diffuseColor.rgb = baseRoof * archDetailMod * mix(0.72, 1.0, archNrmAO.b) * (0.86 + 0.26 * roofPatina);
+          float roofMembrane = nycSmoothNoise(vWorldPos.xz * 0.14 + vec2(bSeedInt * 7.3, bSeedInt * 1.9));
+          vec2 roofBayUv = fract(vWorldPos.xz / 14.0 + vec2(bSeed * 5.0, bSeed * 3.0));
+          float roofSeam = 1.0 - smoothstep(0.0, 0.035, min(min(roofBayUv.x, 1.0 - roofBayUv.x), min(roofBayUv.y, 1.0 - roofBayUv.y)));
+          float roofMechAccent = step(0.82, nycHashInt(floor(vWorldPos.xz / 14.0) + vec2(bSeedInt * 11.0, bSeedInt * 23.0))) * (1.0 - roofCellFade);
+          diffuseColor.rgb = baseRoof * archDetailMod * mix(0.72, 1.0, archNrmAO.b) * (0.84 + 0.24 * roofPatina + 0.10 * roofMembrane);
+          diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 0.72, roofSeam * 0.42 * (1.0 - roofCellFade));
+          diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.16, 0.18, 0.20), vec3(0.26, 0.25, 0.23), fract(bSeed * 17.0)), roofMechAccent * 0.45);
           roofDryRough = mix(roofDryRough, archTexRough, archRoughMix);
 
           float roofPuddle = 0.0;
@@ -745,6 +811,10 @@ ${fragCollapseCutBlock}
           nycFinalMetal = mix(0.05, 0.24, roofPuddle);
           nycNormalDelta = -archTexSlope * (archNrmAmp * archNrmFade * (1.0 - roofPuddle * 0.75));
 
+          // Cool urban sky-bounce lift so rainy-night roofs remain crisp readable silhouettes instead of black voids
+          if (uNightFactor > 0.02) {
+            nycEmissive += mix(vec3(0.012, 0.018, 0.028), vec3(0.024, 0.032, 0.044), roofPatina) * uNightFactor * 0.85;
+          }
           if (bldgH > 210.0 && uNightFactor > 0.12) {
             float pulse = 0.5 + 0.5 * sin(uTime * 2.2 + bSeed * 31.4);
             float centerHint = step(0.84, nycHashInt(floor(vWorldPos.xz * 0.08) + vec2(bSeedInt * 19.0, bSeedInt * 3.0)));

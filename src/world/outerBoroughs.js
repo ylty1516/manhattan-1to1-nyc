@@ -595,7 +595,68 @@ export function buildOuterBoroughs(sampleTerrain = null, options = {}) {
   }
 
   // =========================================================================
-  // 4. FINALIZE STRICTLY 3 MERGED MATERIAL-BATCHED MESHES (<= 3 DCs TOTAL!)
+  // 4. OUTER-BOROUGH BRIDGE LANDING ABUTMENTS & DARK HORIZON SKYLINE (<= 3 extra DCs, 0 shadow!)
+  //    Closes Brooklyn / Manhattan / Williamsburg / Queensboro / GWB ends cleanly
+  //    with dark slate-blue architectural silhouettes fading into harbor fog.
+  // =========================================================================
+  const bAbutment = new BatchBucket({ hasUv: true, tileW: 24.0, tileH: 18.0 });
+  const bSkyline = new BatchBucket({ hasUv: true, tileW: 26.0, tileH: 22.0 });
+  const cShoreWall = [0.22, 0.25, 0.29];
+  const cShoreDeck = [0.16, 0.19, 0.23];
+  const cAbutStone = [0.30, 0.31, 0.33];
+  const cSkyBase = [0.11, 0.16, 0.22];
+  const cSkyTop = [0.17, 0.23, 0.30];
+  const cSkyAlt = [0.14, 0.20, 0.28];
+
+  // Solid seawall + bridge landing pads at all 5 major East/Hudson bridge outer ends
+  const bridgeLandings = [
+    { lat: 40.7002, lon: -73.9906, w: 380, d: 280, rot: -0.35, h: 9.0 }, // Brooklyn Bridge (DUMBO)
+    { lat: 40.7008, lon: -73.9876, w: 280, d: 240, rot: -0.30, h: 9.0 }, // Manhattan Bridge (DUMBO)
+    { lat: 40.7098, lon: -73.9628, w: 420, d: 260, rot: -0.18, h: 8.5 }, // Williamsburg Bridge
+    { lat: 40.7520, lon: -73.9462, w: 480, d: 300, rot: -0.45, h: 8.5 }, // Queensboro Bridge (LIC)
+    { lat: 40.8532, lon: -73.9688, w: 520, d: 320, rot: -0.38, h: 24.0 }, // GWB (Fort Lee NJ bluff)
+  ];
+  for (const bl of bridgeLandings) {
+    const p = latLonToLocal(bl.lat, bl.lon);
+    bAbutment.addBox(p.x, -4.0, bl.h, p.z, bl.w, bl.d, bl.rot, cShoreWall, cShoreDeck);
+    bAbutment.addBox(p.x, bl.h, bl.h + 4.5, p.z, bl.w * 0.28, bl.d * 0.34, bl.rot, cAbutStone, cShoreDeck);
+  }
+
+  // Dark atmospheric shoreline massing strips + low-poly skyline clusters (BK, Queens LIC, NJ)
+  const skylineBanks = [
+    // Downtown Brooklyn / DUMBO
+    { lat: 40.6960, lon: -73.9860, count: 28, spanX: 620, spanZ: 520, minH: 38, maxH: 185, rot: -0.32, seed: 101 },
+    // Williamsburg waterfront
+    { lat: 40.7135, lon: -73.9610, count: 20, spanX: 460, spanZ: 680, minH: 26, maxH: 112, rot: -0.18, seed: 202 },
+    // Long Island City (Queens)
+    { lat: 40.7475, lon: -73.9485, count: 26, spanX: 520, spanZ: 740, minH: 42, maxH: 195, rot: -0.44, seed: 303 },
+    // Jersey City Exchange Place & Hoboken
+    { lat: 40.7175, lon: -74.0365, count: 24, spanX: 380, spanZ: 880, minH: 46, maxH: 215, rot: -0.15, seed: 404 },
+    { lat: 40.7440, lon: -74.0275, count: 16, spanX: 340, spanZ: 620, minH: 22, maxH: 64, rot: -0.12, seed: 505 },
+  ];
+  for (const bank of skylineBanks) {
+    const bp = latLonToLocal(bank.lat, bank.lon);
+    const rngB = makeSeededRng(bank.seed);
+    bAbutment.addBox(bp.x, -4.0, 5.2, bp.z, bank.spanX * 1.15, bank.spanZ * 1.12, bank.rot, cShoreWall, cShoreDeck);
+    for (let i = 0; i < bank.count; i++) {
+      const lx = (rngB() - 0.5) * bank.spanX;
+      const lz = (rngB() - 0.5) * bank.spanZ;
+      const cR = Math.cos(bank.rot), sR = Math.sin(bank.rot);
+      const tx = bp.x + lx * cR + lz * sR;
+      const tz = bp.z - lx * sR + lz * cR;
+      const bw = 34 + rngB() * 54;
+      const bd = 34 + rngB() * 58;
+      const centerBoost = 1.0 - Math.min(0.6, Math.hypot(lx / bank.spanX, lz / bank.spanZ) * 1.1);
+      const bh = bank.minH + (bank.maxH - bank.minH) * Math.pow(rngB(), 0.72) * (0.55 + 0.65 * centerBoost);
+      bSkyline.addBox(tx, 5.0, 5.0 + bh, tz, bw, bd, bank.rot + (rngB() - 0.5) * 0.12, i % 2 === 0 ? cSkyBase : cSkyAlt, cSkyTop);
+      if (bh > 90 && rngB() > 0.4) {
+        bSkyline.addBox(tx, 5.0 + bh, 5.0 + bh + 18 + rngB() * 24, tz, bw * 0.64, bd * 0.64, bank.rot, cSkyAlt, cSkyTop);
+      }
+    }
+  }
+
+  // =========================================================================
+  // 5. FINALIZE STRICTLY <= 5 MERGED MATERIAL-BATCHED MESHES (0 shadow cost!)
   // =========================================================================
   const glassMaps = makePierGlassMaps();
   const masonryMaps = makePierMasonryMaps();
@@ -628,6 +689,16 @@ export function buildOuterBoroughs(sampleTerrain = null, options = {}) {
     envMapIntensity: 0.44,
   });
 
+  const skylineMat = new THREE.MeshStandardMaterial({
+    emissiveMap: glassMaps.emissiveMap,
+    emissive: new THREE.Color(0xffdfa8),
+    emissiveIntensity: 0.0,
+    roughness: 0.84,
+    metalness: 0.14,
+    vertexColors: true,
+    envMapIntensity: 0.45,
+  });
+
   const group = new THREE.Group();
   group.name = "Manhattan_Waterfront_Piers_And_Liberty_Base";
 
@@ -635,6 +706,8 @@ export function buildOuterBoroughs(sampleTerrain = null, options = {}) {
     { name: "ManhattanPiers_Glazed_Accents", bucket: bGlass, mat: glassMat },
     { name: "ManhattanPiers_Masonry_Timber_Steel", bucket: bMasonry, mat: masonryMat },
     { name: "ManhattanPiers_Parks_Greenery", bucket: bGreen, mat: greeneryMat },
+    { name: "OuterBorough_BridgeLandings", bucket: bAbutment, mat: masonryMat },
+    { name: "OuterBorough_SkylineSilhouettes", bucket: bSkyline, mat: skylineMat },
   ];
 
   const createdGeos = [];
@@ -658,6 +731,7 @@ export function buildOuterBoroughs(sampleTerrain = null, options = {}) {
   function update(nightFactor = 0.0) {
     const nf = Math.max(0.0, Math.min(1.0, Number.isFinite(nightFactor) ? nightFactor : 0.0));
     glassMat.emissiveIntensity = nf * 0.55;
+    skylineMat.emissiveIntensity = nf * 0.42;
   }
 
   function getStats() {
@@ -675,6 +749,7 @@ export function buildOuterBoroughs(sampleTerrain = null, options = {}) {
     glassMat.dispose();
     masonryMat.dispose();
     greeneryMat.dispose();
+    skylineMat.dispose();
     glassMaps.map.dispose();
     glassMaps.emissiveMap.dispose();
     masonryMaps.map.dispose();

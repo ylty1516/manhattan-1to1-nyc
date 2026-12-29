@@ -420,8 +420,10 @@ export function createStudioDrawer(options = {}) {
     onResetDestroyed: typeof options.onResetDestroyed === "function" ? options.onResetDestroyed : null,
     onRadioToggle: typeof options.onRadioToggle === "function" ? options.onRadioToggle : null,
     onImportFlowMusic: typeof options.onImportFlowMusic === "function" ? options.onImportFlowMusic : null,
+    onToggleLegacyGta: typeof options.onToggleLegacyGta === "function" ? options.onToggleLegacyGta : null,
     onOpenChange: typeof options.onOpenChange === "function" ? options.onOpenChange : null,
   };
+  let legacyGtaOn = Boolean(options.initialLegacyGtaOn);
 
   let isOpenFlag = false;
   let currentHour = Number.isFinite(options.initialHour) ? options.initialHour : 16.75;
@@ -590,6 +592,15 @@ export function createStudioDrawer(options = {}) {
           </div>
           <input type="file" id="studio-flow-file" accept="audio/*,.mp3,.m4a,.wav,.ogg" style="display:none" />
         </div>
+
+        <!-- Optional Legacy GTA Sandbox Extras (tucked cleanly inside Settings!) -->
+        <div class="gta-studio-sec">
+          <div class="gta-studio-sec-head">
+            <span class="gta-studio-sec-lbl">经典 GTA 沙盒扩展</span>
+            <span class="gta-studio-hint" id="studio-legacy-hint">默认隐藏</span>
+          </div>
+          <button type="button" class="gta-studio-btn" id="btn-studio-legacy-gta" style="width:100%" title="显示经典 GTA 商城开箱 / 手机 / 通缉 HUD">📱 切换经典 GTA 扩展 (开箱/手机/通缉)</button>
+        </div>
       </div>
     `;
 
@@ -627,7 +638,19 @@ export function createStudioDrawer(options = {}) {
       btnFlowMusic: drawerEl.querySelector("#btn-studio-flow-music"),
       flowFileInput: drawerEl.querySelector("#studio-flow-file"),
       radioHint: drawerEl.querySelector("#studio-radio-hint"),
+      btnLegacyGta: drawerEl.querySelector("#btn-studio-legacy-gta"),
+      legacyHint: drawerEl.querySelector("#studio-legacy-hint"),
     };
+
+    if (els.btnLegacyGta) {
+      els.btnLegacyGta.addEventListener("click", () => {
+        els.btnLegacyGta.blur();
+        legacyGtaOn = !legacyGtaOn;
+        els.btnLegacyGta.classList.toggle("is-active", legacyGtaOn);
+        if (els.legacyHint) els.legacyHint.textContent = legacyGtaOn ? "已显示" : "默认隐藏";
+        if (callbacks.onToggleLegacyGta) callbacks.onToggleLegacyGta(legacyGtaOn);
+      });
+    }
 
     els.close.addEventListener("click", () => {
       els.close.blur();

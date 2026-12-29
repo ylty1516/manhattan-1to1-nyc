@@ -37,10 +37,8 @@ const MAP_CSS = /* css */ `
 .gta-map-modal {
   position: fixed;
   inset: 0;
-  z-index: 70;
-  background: rgba(6, 11, 20, 0.94);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
+  z-index: 90;
+  background: #06101c;
   opacity: 0;
   pointer-events: none;
   user-select: none;
@@ -54,6 +52,147 @@ const MAP_CSS = /* css */ `
   pointer-events: auto;
 }
 
+/* Five-Borough Tactical Operations Sidebar */
+.nyc-ops-sidebar {
+  position: absolute;
+  top: 0;
+  left: 0;
+  bottom: 0;
+  width: 288px;
+  background: rgba(6, 15, 27, 0.94);
+  border-right: 1px solid rgba(245, 190, 72, 0.25);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  display: flex;
+  flex-direction: column;
+  padding: 18px 14px 16px;
+  gap: 12px;
+  z-index: 6;
+  box-shadow: 12px 0 36px rgba(0, 0, 0, 0.45);
+}
+
+.nyc-ops-eyebrow {
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  color: #f5be48;
+}
+
+.nyc-ops-title {
+  font-size: 24px;
+  font-weight: 900;
+  letter-spacing: 0.04em;
+  color: #f8fafc;
+  line-height: 1.15;
+  margin-top: -6px;
+}
+
+.nyc-ops-sub {
+  font-size: 11px;
+  color: #94a3b8;
+  display: flex;
+  justify-content: space-between;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  padding-bottom: 8px;
+}
+
+.nyc-ops-sectors {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  overflow-y: auto;
+  flex: 1;
+  padding-right: 2px;
+}
+
+.nyc-ops-card {
+  appearance: none;
+  width: 100%;
+  text-align: left;
+  padding: 9px 10px;
+  border-radius: 8px;
+  background: rgba(13, 25, 42, 0.88);
+  border: 1px solid rgba(148, 178, 214, 0.20);
+  color: #e2e8f0;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  transition: border-color 0.14s ease, background 0.14s ease;
+}
+
+.nyc-ops-card:hover {
+  background: rgba(20, 38, 64, 0.94);
+  border-color: rgba(245, 190, 72, 0.55);
+}
+
+.nyc-ops-card.is-selected {
+  background: rgba(22, 42, 68, 0.96);
+  border-color: #f5be48;
+  box-shadow: inset 3px 0 0 #f5be48;
+}
+
+.nyc-ops-card-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+}
+
+.nyc-ops-card-name {
+  font-size: 12.5px;
+  font-weight: 800;
+  color: #ffffff;
+}
+
+.nyc-ops-card-tag {
+  font-size: 10px;
+  font-weight: 800;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.08);
+  white-space: nowrap;
+}
+
+.nyc-ops-card-sub {
+  font-size: 10.5px;
+  color: #94a3b8;
+}
+
+.nyc-ops-brief {
+  padding: 9px 10px;
+  border-radius: 8px;
+  background: rgba(10, 22, 38, 0.9);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  font-size: 11px;
+  line-height: 1.48;
+  color: #cbd5e1;
+}
+
+.nyc-ops-enter-btn {
+  appearance: none;
+  height: 44px;
+  border-radius: 8px;
+  border: none;
+  background: linear-gradient(135deg, #f5be48 0%, #e5a324 100%);
+  color: #07101c;
+  font-size: 14px;
+  font-weight: 900;
+  letter-spacing: 0.06em;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  box-shadow: 0 8px 22px rgba(245, 190, 72, 0.30);
+  transition: transform 0.12s ease, filter 0.15s ease;
+}
+
+.nyc-ops-enter-btn:hover {
+  filter: brightness(1.08);
+  transform: translateY(-1px);
+}
+
 .gta-map-canvas {
   display: block;
   width: 100%;
@@ -65,13 +204,13 @@ const MAP_CSS = /* css */ `
   cursor: grabbing;
 }
 
-/* Top-Left Integrated 45,169-Building Search Bar */
+/* Top-Left Integrated 45,169-Building Search Bar (shifted right of Ops Sidebar) */
 .gta-map-search-box {
   position: absolute;
   top: 18px;
-  left: 18px;
-  width: 344px;
-  max-width: calc(100vw - 140px);
+  left: 304px;
+  width: 320px;
+  max-width: calc(100vw - 480px);
   z-index: 4;
   display: flex;
   flex-direction: column;
@@ -283,10 +422,10 @@ const MAP_CSS = /* css */ `
   border-color: rgba(128, 214, 255, 0.68);
 }
 
-/* Bottom Action & Telemetry Bar */
+/* Bottom Action & Telemetry Bar (shifted cleanly right of 288px sidebar!) */
 .gta-map-bottom-bar {
   position: absolute;
-  left: 18px;
+  left: 304px;
   right: 18px;
   bottom: 18px;
   z-index: 4;
@@ -485,17 +624,21 @@ export function createWorldMapModal(options = {}) {
     onClearWaypoint: typeof options.onClearWaypoint === "function" ? options.onClearWaypoint : null,
     onDriveHere: typeof options.onDriveHere === "function" ? options.onDriveHere : null,
     onFlyHere: typeof options.onFlyHere === "function" ? options.onFlyHere : null,
+    onDeploySector: typeof options.onDeploySector === "function" ? options.onDeploySector : null,
     onInspectBuilding: typeof options.onInspectBuilding === "function" ? options.onInspectBuilding : null,
     onOpenChange: typeof options.onOpenChange === "function" ? options.onOpenChange : null,
   };
 
+  const crisisSectors = Array.isArray(options.sectors) ? options.sectors : [];
+  let selectedSectorId = crisisSectors[0]?.id || "";
+
   let isOpenFlag = false;
   let activeFilter = "all"; // 'all' | 'landmarks' | 'bridges' | 'interchanges'
 
-  // View transform in world meters: center (viewX, viewZ) & pixels-per-meter `ppm`
+  // Five-Borough Strategic Overview defaults (shows all 5 boroughs cleanly right of 288px sidebar!)
   let viewX = 400;
-  let viewZ = -1200;
-  let ppm = 0.085; // pixels per world meter
+  let viewZ = 3200;
+  let ppm = 0.020;
 
   // Live synced player & waypoint state
   let playerState = { x: 0, z: 0, headingRad: 0 };
@@ -594,15 +737,15 @@ export function createWorldMapModal(options = {}) {
     ctx.save();
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-    // 1. Tactical deep ocean base + subtle lat/lon grid
-    ctx.fillStyle = "#081220";
+    // 1. Dark Navy Tactical Maritime Base + Nautical Grid
+    ctx.fillStyle = "#06101c";
     ctx.fillRect(0, 0, w, h);
 
-    // Subtle 1km tactical grid lines
-    const gridStepM = ppm > 0.45 ? 250 : ppm > 0.16 ? 500 : 1000;
+    // Subtle nautical grid
+    const gridStepM = ppm > 0.35 ? 250 : ppm > 0.14 ? 1000 : 2500;
     const [wxMin, wzMin] = screenToWorld(0, 0, w, h);
     const [wxMax, wzMax] = screenToWorld(w, h, w, h);
-    ctx.strokeStyle = "rgba(120, 165, 215, 0.06)";
+    ctx.strokeStyle = "rgba(120, 165, 215, 0.07)";
     ctx.lineWidth = 1;
     ctx.beginPath();
     for (let gx = Math.floor(wxMin / gridStepM) * gridStepM; gx <= wxMax; gx += gridStepM) {
@@ -617,15 +760,125 @@ export function createWorldMapModal(options = {}) {
     }
     ctx.stroke();
 
-    // 2. Draw pre-baked high-res vector Manhattan canvas
+    // 1B. Five-Borough Smooth Real-GPS Coastline Vector Chart (NJ, Bronx, Queens, Brooklyn, Staten Island, Manhattan)
+    const MANHATTAN_POLY = [
+      [40.7005, -74.0145], [40.7080, -74.0185], [40.7200, -74.0125], [40.7395, -74.0102],
+      [40.7525, -74.0075], [40.7660, -74.0002], [40.7810, -73.9875], [40.7995, -73.9742],
+      [40.8225, -73.9585], [40.8485, -73.9465], [40.8695, -73.9345], [40.8780, -73.9265],
+      [40.8745, -73.9110], [40.8620, -73.9165], [40.8410, -73.9295], [40.8210, -73.9350],
+      [40.8065, -73.9295], [40.7925, -73.9325], [40.7795, -73.9415], [40.7645, -73.9535],
+      [40.7475, -73.9675], [40.7315, -73.9725], [40.7135, -73.9765], [40.7085, -73.9895],
+      [40.7025, -74.0055],
+    ];
+    const buildGeoPath = (coords) => {
+      ctx.beginPath();
+      for (let i = 0; i < coords.length; i++) {
+        const lp = latLonToLocal(coords[i][0], coords[i][1]);
+        const [sx, sy] = worldToScreen(lp.x, lp.z, w, h);
+        if (i === 0) ctx.moveTo(sx, sy);
+        else ctx.lineTo(sx, sy);
+      }
+      ctx.closePath();
+    };
+    const drawGeoPoly = (coords, fill, stroke, lineW = 1.4, glow = null) => {
+      ctx.save();
+      buildGeoPath(coords);
+      if (glow) {
+        ctx.shadowColor = glow;
+        ctx.shadowBlur = 18;
+      }
+      ctx.fillStyle = fill;
+      ctx.fill();
+      ctx.shadowBlur = 0;
+      ctx.strokeStyle = stroke;
+      ctx.lineWidth = lineW;
+      ctx.stroke();
+      ctx.restore();
+    };
+
+    // NJ Mainland Context (Hudson River west bank)
+    drawGeoPoly([
+      [40.895, -74.03], [40.875, -73.962], [40.845, -73.974], [40.812, -73.988],
+      [40.778, -74.012], [40.745, -74.026], [40.718, -74.034], [40.688, -74.048],
+      [40.652, -74.095], [40.655, -74.16], [40.72, -74.19], [40.82, -74.12],
+    ], "#0b1624", "rgba(96,142,188,0.28)", 1.1);
+    // The Bronx
+    drawGeoPoly([
+      [40.808, -73.932], [40.835, -73.928], [40.865, -73.914], [40.885, -73.924],
+      [40.914, -73.904], [40.908, -73.845], [40.878, -73.798], [40.842, -73.788],
+      [40.818, -73.822], [40.804, -73.868], [40.799, -73.908],
+    ], "#102033", "rgba(130,178,220,0.38)", 1.25);
+    // Queens
+    drawGeoPoly([
+      [40.796, -73.855], [40.794, -73.785], [40.768, -73.732], [40.726, -73.715],
+      [40.682, -73.742], [40.650, -73.788], [40.648, -73.856], [40.676, -73.898],
+      [40.712, -73.928], [40.736, -73.956], [40.758, -73.946], [40.778, -73.925],
+      [40.788, -73.895],
+    ], "#102033", "rgba(130,178,220,0.38)", 1.25);
+    // Brooklyn
+    drawGeoPoly([
+      [40.736, -73.958], [40.715, -73.968], [40.702, -73.992], [40.685, -74.008],
+      [40.662, -74.022], [40.635, -74.036], [40.608, -74.038], [40.578, -74.010],
+      [40.570, -73.962], [40.578, -73.912], [40.602, -73.878], [40.638, -73.856],
+      [40.674, -73.876], [40.696, -73.912], [40.718, -73.932],
+    ], "#102033", "rgba(130,178,220,0.38)", 1.25);
+    // Staten Island
+    drawGeoPoly([
+      [40.648, -74.075], [40.642, -74.122], [40.638, -74.178], [40.606, -74.205],
+      [40.558, -74.236], [40.506, -74.252], [40.496, -74.232], [40.518, -74.172],
+      [40.546, -74.118], [40.578, -74.080], [40.606, -74.056], [40.632, -74.062],
+    ], "#102033", "rgba(130,178,220,0.38)", 1.25);
+    // Highlighted Manhattan base fill
+    drawGeoPoly(MANHATTAN_POLY, "#15283f", "rgba(245,190,72,0.7)", 1.8);
+
+    // Golden NYC Expressway Arteries & Bridges
+    const arteries = [
+      [[40.702, -74.012], [40.708, -73.980], [40.745, -73.970], [40.790, -73.930]], // FDR
+      [[40.704, -74.016], [40.755, -74.004], [40.820, -73.960], [40.865, -73.930]], // West Side Hwy
+      [[40.700, -73.991], [40.714, -73.961], [40.740, -73.946], [40.775, -73.900]], // BQE
+      [[40.745, -73.948], [40.738, -73.850], [40.755, -73.750]], // LIE
+      [[40.851, -73.952], [40.840, -73.890], [40.830, -73.820]], // Cross Bronx
+      [[40.608, -74.038], [40.606, -74.056]], // Verrazzano Narrows Bridge
+      [[40.708, -74.002], [40.702, -73.991]], // Brooklyn Bridge
+      [[40.757, -73.960], [40.751, -73.942]], // Queensboro Bridge
+      [[40.852, -73.968], [40.850, -73.945]], // GWB
+    ];
+    ctx.save();
+    ctx.strokeStyle = "rgba(245, 190, 72, 0.58)";
+    ctx.lineWidth = ppm < 0.06 ? 1.8 : 2.5;
+    for (const line of arteries) {
+      ctx.beginPath();
+      line.forEach((pt, idx) => {
+        const lp = latLonToLocal(pt[0], pt[1]);
+        const [sx, sy] = worldToScreen(lp.x, lp.z, w, h);
+        if (idx === 0) ctx.moveTo(sx, sy); else ctx.lineTo(sx, sy);
+      });
+      ctx.stroke();
+    }
+    ctx.restore();
+
+    // 2. Clip & composite pre-baked high-res vector Manhattan canvas STRICTLY inside Manhattan shoreline!
     const mapCanvas = getMapCanvasFn();
     const bounds = getMapBoundsFn() || DEFAULT_RADAR_BOUNDS;
     if (mapCanvas) {
       const [bx0, by0] = worldToScreen(bounds.x0, bounds.z0, w, h);
       const bw = (bounds.x1 - bounds.x0) * ppm;
       const bh = (bounds.z1 - bounds.z0) * ppm;
+      ctx.save();
+      buildGeoPath(MANHATTAN_POLY);
+      ctx.clip();
       ctx.drawImage(mapCanvas, bx0, by0, bw, bh);
+      ctx.restore();
     }
+    // Draw crisp glowing Manhattan golden border ABOVE clipped street canvas
+    ctx.save();
+    buildGeoPath(MANHATTAN_POLY);
+    ctx.shadowColor = "rgba(245,190,72,0.62)";
+    ctx.shadowBlur = 14;
+    ctx.strokeStyle = "#f5be48";
+    ctx.lineWidth = 2.0;
+    ctx.stroke();
+    ctx.restore();
 
     // 3. Draw Active A* GPS Route Polyline
     const route = getActiveRouteFn();
@@ -654,10 +907,66 @@ export function createWorldMapModal(options = {}) {
       ctx.restore();
     }
 
-    // 4. Category Pins (89 Hero Landmarks, 5 Bridges, Key Interchanges)
-    // Pass 4A: Draw all visible crisp pin markers first; collect label candidates for collision culling!
-    const showLabels = ppm >= 0.14;
+    // 4. Category Pins (Fixed ppm thresholds so labels appear cleanly across ALL zooms!)
+    // Pass 4A: Five-Borough Titles + 5 Selectable Crisis Sectors + Landmarks / Bridges / Interchanges
+    const showLabels = ppm >= 0.085;
     const labelCandidates = [];
+
+    if (ppm < 0.16) {
+      const boroughs = [
+        { zh: "曼哈顿", en: "MANHATTAN", lat: 40.768, lon: -74.028, col: "#f5be48" },
+        { zh: "布朗克斯", en: "THE BRONX", lat: 40.855, lon: -73.855, col: "#e2e8f0" },
+        { zh: "皇后区", en: "QUEENS", lat: 40.732, lon: -73.822, col: "#e2e8f0" },
+        { zh: "布鲁克林", en: "BROOKLYN", lat: 40.642, lon: -73.942, col: "#e2e8f0" },
+        { zh: "斯塔滕岛", en: "STATEN ISLAND", lat: 40.578, lon: -74.165, col: "#e2e8f0" },
+      ];
+      ctx.save();
+      ctx.textAlign = "center";
+      for (const b of boroughs) {
+        const lp = latLonToLocal(b.lat, b.lon);
+        const [sx, sy] = worldToScreen(lp.x, lp.z, w, h);
+        ctx.font = "900 17px Inter, Microsoft YaHei, sans-serif";
+        ctx.fillStyle = "rgba(4, 10, 20, 0.85)";
+        ctx.fillText(b.zh, sx + 1, sy + 1);
+        ctx.fillStyle = b.col;
+        ctx.fillText(b.zh, sx, sy);
+        ctx.font = "700 9.5px Consolas, monospace";
+        ctx.fillStyle = "rgba(186, 206, 228, 0.72)";
+        ctx.fillText(b.en, sx, sy + 14);
+      }
+      ctx.restore();
+    }
+
+    // Pulsing Crisis Sector Pins (always visible & clickable!)
+    for (let i = 0; i < crisisSectors.length; i++) {
+      const sec = crisisSectors[i];
+      const [sx, sy] = worldToScreen(sec.x, sec.z, w, h);
+      const isSel = sec.id === selectedSectorId;
+      ctx.save();
+      if (isSel) {
+        ctx.fillStyle = "rgba(245, 190, 72, 0.24)";
+        ctx.beginPath(); ctx.arc(sx, sy, 18, 0, Math.PI * 2); ctx.fill();
+      }
+      ctx.fillStyle = sec.missionTagColor || "#f5be48";
+      ctx.strokeStyle = "#06101c";
+      ctx.lineWidth = 2.2;
+      ctx.beginPath(); ctx.arc(sx, sy, isSel ? 9 : 6.5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = "#06101c";
+      ctx.font = "900 9px Consolas, monospace";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(sec.code, sx, sy + 0.5);
+      ctx.restore();
+      labelCandidates.push({
+        sx: sx + (isSel ? 13 : 10),
+        sy,
+        text: `${sec.code} ${sec.nameZh}`,
+        color: isSel ? "#fde047" : "#f8fafc",
+        font: isSel ? "800 12px Inter, Microsoft YaHei, sans-serif" : "700 11px Inter, Microsoft YaHei, sans-serif",
+        priority: isSel ? 9e8 : 8e8 - i * 10,
+        isHov: isSel,
+      });
+    }
 
     if (activeFilter === "all" || activeFilter === "landmarks") {
       for (let i = 0; i < heroLandmarks.length; i++) {
@@ -734,7 +1043,7 @@ export function createWorldMapModal(options = {}) {
         ctx.fill();
         ctx.stroke();
 
-        if (ppm >= 0.09 || isHov) {
+        if (ppm >= 0.05 || isHov) {
           labelCandidates.push({
             sx: sx + 8,
             sy,
@@ -983,6 +1292,21 @@ export function createWorldMapModal(options = {}) {
     modalEl.innerHTML = `
       <canvas class="gta-map-canvas" data-el="canvas"></canvas>
 
+      <div class="nyc-ops-sidebar" data-el="ops-sidebar">
+        <div class="nyc-ops-eyebrow">NEW YORK CITY // 1:1</div>
+        <div class="nyc-ops-title">纽约丧尸危机</div>
+        <div class="nyc-ops-sub">
+          <span>五区行动地图</span>
+          <span style="color:#f5be48;font-family:Consolas,monospace;">0${crisisSectors.length} 战区</span>
+        </div>
+        <div class="nyc-ops-sectors" data-el="sector-list"></div>
+        <div class="nyc-ops-brief" data-el="sector-brief">选择曼哈顿 1:1 真实街区部署特遣队与 M1 主战坦克。</div>
+        <button type="button" class="nyc-ops-enter-btn" id="btn-map-enter-sector" data-el="enter-sector">
+          <span>进入战区</span>
+          <span style="font-family:Consolas,monospace;font-size:12px;">ENTER</span>
+        </button>
+      </div>
+
       <div class="gta-map-search-box">
         <div class="gta-map-search-bar">
           <span style="opacity:0.75;">🔍</span>
@@ -1049,6 +1373,48 @@ export function createWorldMapModal(options = {}) {
     tooltipEl = modalEl.querySelector('[data-el="tooltip"]');
     tooltipNameEl = modalEl.querySelector('[data-el="tt-name"]');
     tooltipSubEl = modalEl.querySelector('[data-el="tt-sub"]');
+
+    const sectorListEl = modalEl.querySelector('[data-el="sector-list"]');
+    const sectorBriefEl = modalEl.querySelector('[data-el="sector-brief"]');
+    const enterSectorBtn = modalEl.querySelector('[data-el="enter-sector"]');
+    const renderSectorCards = () => {
+      if (!sectorListEl) return;
+      sectorListEl.innerHTML = "";
+      for (const sec of crisisSectors) {
+        const card = document.createElement("button");
+        card.type = "button";
+        card.className = `nyc-ops-card${sec.id === selectedSectorId ? " is-selected" : ""}`;
+        card.innerHTML = `
+          <div class="nyc-ops-card-top">
+            <span class="nyc-ops-card-name">${sec.code} ${sec.nameZh}</span>
+            <span class="nyc-ops-card-tag" style="color:${sec.missionTagColor || "#f5be48"}">${sec.threatZh || sec.missionTypeZh}</span>
+          </div>
+          <div class="nyc-ops-card-sub">${sec.subtitleZh}</div>
+        `;
+        card.addEventListener("click", () => {
+          card.blur();
+          selectedSectorId = sec.id;
+          selectedTarget = { x: sec.x, z: sec.z, label: sec.nameZh };
+          focusWorldPos(sec.x, sec.z, 0.14);
+          renderSectorCards();
+          syncActionButtons();
+          scheduleDraw();
+        });
+        sectorListEl.appendChild(card);
+        if (sec.id === selectedSectorId && sectorBriefEl) {
+          sectorBriefEl.textContent = sec.briefZh;
+        }
+      }
+    };
+    renderSectorCards();
+    if (enterSectorBtn) {
+      enterSectorBtn.addEventListener("click", () => {
+        enterSectorBtn.blur();
+        const sid = selectedSectorId || crisisSectors[0]?.id;
+        if (sid && callbacks.onDeploySector) callbacks.onDeploySector(sid);
+        close();
+      });
+    }
 
     const stopProp = (e) => e.stopPropagation();
     modalEl.addEventListener("pointerdown", stopProp);
@@ -1350,12 +1716,10 @@ export function createWorldMapModal(options = {}) {
     }
     isOpenFlag = true;
     hideCtxMenu();
-    // Center nicely near player position on open
-    if (Number.isFinite(playerState.x) && Number.isFinite(playerState.z)) {
-      viewX = playerState.x;
-      viewZ = playerState.z;
-      if (ppm < 0.07) ppm = 0.14;
-    }
+    // Default to gorgeous Five-Borough Strategic Overview (all 5 boroughs cleanly framed above bottom bar!)
+    viewX = 400;
+    viewZ = 3200;
+    ppm = 0.020;
     if (modalEl) modalEl.classList.add("is-open");
     syncActionButtons();
     scheduleDraw();

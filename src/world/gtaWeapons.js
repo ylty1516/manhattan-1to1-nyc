@@ -656,11 +656,13 @@ export function createGtaWeapons(options = {}) {
   group.add(smokeMesh);
 
   // Single Pooled Transient Explosion Flash PointLight (0 draw calls, castShadow = false -> 0 shadow cost!)
+  // Keep `.visible = true` permanently (intensity = 0 when idle) so explosions never change NUM_POINT_LIGHTS and trigger full-scene shader recompiles!
   const blastFlashLight = new THREE.PointLight(0xffaa44, 0.0, 56.0, 1.65);
   blastFlashLight.name = "GTAWeapons_BlastFlashLight";
   blastFlashLight.castShadow = false;
-  blastFlashLight.visible = false;
+  blastFlashLight.visible = true;
   group.add(blastFlashLight);
+  let blastFlashActive = false;
   let blastFlashAge = 1.0;
   let blastFlashDur = 0.28;
   let blastFlashPeak = 0.0;
@@ -675,7 +677,7 @@ export function createGtaWeapons(options = {}) {
     blastFlashLight.distance = distance;
     blastFlashLight.color.setRGB(1.0, 0.94, 0.78);
     blastFlashLight.intensity = peakIntensity;
-    blastFlashLight.visible = true;
+    blastFlashActive = true;
     blastFlashPeak = peakIntensity;
     blastFlashDur = Math.max(0.10, duration);
     blastFlashAge = 0.0;
@@ -2605,11 +2607,11 @@ export function createGtaWeapons(options = {}) {
 
     // Step transient explosion flash PointLight (0.28s rapid warm decay -> 0 idle cost!)
     fxShaderUniforms.uFxTime.value = localElapsed;
-    if (blastFlashLight.visible) {
+    if (blastFlashActive) {
       blastFlashAge += dt;
       if (blastFlashAge >= blastFlashDur) {
         blastFlashLight.intensity = 0.0;
-        blastFlashLight.visible = false;
+        blastFlashActive = false;
       } else {
         const lt = clamp01(blastFlashAge / blastFlashDur);
         const lFade = Math.pow(1.0 - lt, 2.2);
@@ -3208,8 +3210,8 @@ export function createGtaWeapons(options = {}) {
   }
 
   function dispose() {
+    blastFlashActive = false;
     blastFlashLight.intensity = 0.0;
-    blastFlashLight.visible = false;
     solidGeo.dispose();
     solidMat.dispose();
     flashGeo.dispose();
