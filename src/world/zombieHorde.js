@@ -24,10 +24,10 @@ const TOTAL_CAP = 180;
 const KIND_NAMES = ["walker", "runner", "breaker", "bomber"];
 
 const KIND_CFG = Object.freeze([
-  { hp: 70, speed: 2.9, dps: 8, radius: 0.62, barrierMult: 1.0, scale: 1.24 },
-  { hp: 55, speed: 4.7, dps: 11, radius: 0.56, barrierMult: 0.9, scale: 1.22 },
-  { hp: 190, speed: 2.05, dps: 22, radius: 0.88, barrierMult: 3.0, scale: 1.28 },
-  { hp: 85, speed: 2.95, dps: 12, radius: 0.66, barrierMult: 1.5, scale: 1.26 },
+  { hp: 70, speed: 2.9, dps: 8, radius: 0.62, barrierMult: 1.0, scale: 1.56 },
+  { hp: 55, speed: 4.7, dps: 11, radius: 0.56, barrierMult: 0.9, scale: 1.54 },
+  { hp: 190, speed: 2.05, dps: 22, radius: 0.88, barrierMult: 3.0, scale: 1.60 },
+  { hp: 85, speed: 2.95, dps: 12, radius: 0.66, barrierMult: 1.5, scale: 1.58 },
 ]);
 
 // Palette matching models.gd
@@ -302,6 +302,37 @@ export function createZombieHordeSystem({
   const zPhase = new Float32Array(TOTAL_CAP);
   const zAtkCd = new Float32Array(TOTAL_CAP);
 
+  // 1-DC Real Rescuable Civilians (`16` evacuees waiting inside 2 golden rescue rings A & B!)
+  const CIV_COUNT = 16;
+  const civGeo = (() => {
+    const cg = new ZombieGeo();
+    cg.box(0, 0.50, 0, 0.36, 0.80, 0.24, 0x3b4958);
+    cg.box(0, 1.15, 0, 0.44, 0.64, 0.30, 0x67b7dc);
+    cg.drum(0, 1.66, 0, 0.22, 0.30, 0xe8c4a0, 8);
+    return cg.toGeometry(1.52);
+  })();
+  const civInst = new THREE.InstancedMesh(civGeo, mat, CIV_COUNT);
+  civInst.name = "Crisis_Rescuable_Civilians";
+  civInst.count = 0;
+  civInst.castShadow = false;
+  civInst.frustumCulled = false;
+  group.add(civInst);
+  const rescueRingGeo = new THREE.RingGeometry(4.4, 5.0, 32);
+  rescueRingGeo.rotateX(-Math.PI * 0.5);
+  const rescueRingMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.72, depthWrite: false });
+  const rescueRings = [
+    new THREE.Mesh(rescueRingGeo, rescueRingMat),
+    new THREE.Mesh(rescueRingGeo, rescueRingMat),
+  ];
+  rescueRings[0].visible = false;
+  rescueRings[1].visible = false;
+  group.add(rescueRings[0], rescueRings[1]);
+  const civState = Array.from({ length: CIV_COUNT }, (_, i) => ({
+    x: 0, y: 0, z: 0, state: "waiting", zone: i < 8 ? 0 : 1, phase: i * 1.1,
+  }));
+  const rescueZones = [{ x: 0, z: 0 }, { x: 0, z: 0 }];
+  let rescued = 0;
+
   let wave = 1;
   const maxWaves = 3;
   let kills = 0;
@@ -397,21 +428,41 @@ export function createZombieHordeSystem({
     wave = 1;
     kills = 0;
     spawnedTotal = 0;
+    rescued = 0;
     evacProgress = 0;
     status = "active";
     activeSector = sector || null;
     if (sector) {
       // Seed guaranteed vanguard showcasing all 4 zombie silhouettes clearly downrange!
       const baseYaw = Number.isFinite(sector.yaw) ? sector.yaw : -0.504;
-      const fwdX = Math.sin(baseYaw), fwdZ = Math.cos(baseYaw);
+      const downX = -Math.sin(baseYaw), downZ = -Math.cos(baseYaw);
       const rightX = Math.cos(baseYaw), rightZ = -Math.sin(baseYaw);
-      const anchorX = sector.x - fwdX * 26;
-      const anchorZ = sector.z - fwdZ * 26;
+      const anchorX = sector.x + downX * 26;
+      const anchorZ = sector.z + downZ * 26;
       allocZombie(KIND_BREAKER, anchorX - rightX * 3.0, anchorZ - rightZ * 3.0);
       allocZombie(KIND_BOMBER, anchorX + rightX * 3.2, anchorZ + rightZ * 3.2);
-      allocZombie(KIND_RUNNER, anchorX - rightX * 1.2 - fwdX * 3.5, anchorZ - rightZ * 1.2 - fwdZ * 3.5);
-      allocZombie(KIND_RUNNER, anchorX + rightX * 1.6 - fwdX * 4.5, anchorZ + rightZ * 1.6 - fwdZ * 4.5);
+      allocZombie(KIND_RUNNER, anchorX - rightX * 1.2 + downX * 3.5, anchorZ - rightZ * 1.2 + downZ * 3.5);
+      allocZombie(KIND_RUNNER, anchorX + rightX * 1.6 + downX * 4.5, anchorZ + rightZ * 1.6 + downZ * 4.5);
       spawnWaveCluster(sector, 32);
+
+      // Seed 2 real civilian rescue zones A (down-left) & B (down-right / cross-street)
+      const zA = nudgeSafe(sector.x + downX * 17 - rightX * 11, sector.z + downZ * 17 - rightZ * 11, 1.5);
+      const zB = nudgeSafe(sector.x + downX * 14 + rightX * 12, sector.z + downZ * 14 + rightZ * 12, 1.5);
+      rescueZones[0].x = zA.x; rescueZones[0].z = zA.z;
+      rescueZones[1].x = zB.x; rescueZones[1].z = zB.z;
+      rescueRings[0].position.set(zA.x, groundY(zA.x, zA.z) + 0.16, zA.z);
+      rescueRings[1].position.set(zB.x, groundY(zB.x, zB.z) + 0.16, zB.z);
+      rescueRings[0].visible = true;
+      rescueRings[1].visible = true;
+      for (let i = 0; i < CIV_COUNT; i++) {
+        const zn = rescueZones[i < 8 ? 0 : 1];
+        const a = ((i % 8) / 8) * Math.PI * 2;
+        const p = nudgeSafe(zn.x + Math.cos(a) * 2.2, zn.z + Math.sin(a) * 2.2, 0.6);
+        civState[i].x = p.x;
+        civState[i].z = p.z;
+        civState[i].y = groundY(p.x, p.z);
+        civState[i].state = "waiting";
+      }
     }
     syncMatrices(0);
   }
@@ -595,6 +646,34 @@ export function createZombieHordeSystem({
       fxMesh.instanceMatrix.needsUpdate = true;
       if (fxMesh.instanceColor) fxMesh.instanceColor.needsUpdate = true;
     }
+
+    // Update real rescuable civilians
+    let civAlive = 0;
+    for (let i = 0; i < CIV_COUNT; i++) {
+      const c = civState[i];
+      if (c.state === "rescued") continue;
+      const bob = c.state === "running" ? Math.abs(Math.sin(c.phase)) * 0.16 : 0;
+      _pos.set(c.x, c.y + bob, c.z);
+      _euler.set(c.state === "running" ? 0.12 : 0, c.phase * 0.1, 0);
+      _quat.setFromEuler(_euler);
+      _scl.set(1, 1, 1);
+      civInst.setMatrixAt(civAlive++, _mat.compose(_pos, _quat, _scl));
+    }
+    civInst.count = civAlive;
+    civInst.visible = civAlive > 0;
+    if (civAlive > 0) civInst.instanceMatrix.needsUpdate = true;
+  }
+
+  function pickZombieAtWorld(wx, wz, maxRadius = 5.5) {
+    let bestIdx = -1;
+    let bestD2 = maxRadius * maxRadius;
+    for (let i = 0; i < TOTAL_CAP; i++) {
+      if (!zActive[i]) continue;
+      const dx = zX[i] - wx, dz = zZ[i] - wz;
+      const d2 = dx * dx + dz * dz;
+      if (d2 < bestD2) { bestD2 = d2; bestIdx = i; }
+    }
+    return bestIdx >= 0 ? { idx: bestIdx, x: zX[bestIdx], y: zY[bestIdx], z: zZ[bestIdx] } : null;
   }
 
   function update(dt, elapsed, squads = [], barricades = [], sectorCenter = null) {
@@ -724,17 +803,52 @@ export function createZombieHordeSystem({
       }
     }
 
-    // Evac & wave progression
+    // Real Civilian Rescue & Evac Logic (ZERO fake idle timer!)
+    if (sec) {
+      const ems = squads.find((sq) => sq.id === "ems" && (sq.hp ?? 0) > 0);
+      const hubX = ems ? ems.x : sec.x;
+      const hubZ = ems ? ems.z : sec.z;
+      for (let i = 0; i < CIV_COUNT; i++) {
+        const c = civState[i];
+        if (c.state === "rescued") continue;
+        if (c.state === "waiting") {
+          for (let s = 0; s < squads.length; s++) {
+            const sq = squads[s];
+            if ((sq.hp ?? 0) <= 0) continue;
+            if (Math.hypot(sq.x - c.x, sq.z - c.z) <= 15.5) {
+              c.state = "running";
+              break;
+            }
+          }
+        }
+        if (c.state === "running") {
+          const dx = hubX - c.x, dz = hubZ - c.z;
+          const d = Math.hypot(dx, dz);
+          if (d <= 4.5) {
+            c.state = "rescued";
+            rescued++;
+          } else {
+            const spd = 4.6;
+            const nx = c.x + (dx / d) * spd * safeDt;
+            const nz = c.z + (dz / d) * spd * safeDt;
+            const safe = nudgeSafe(nx, nz, 0.55);
+            c.x = safe.x; c.z = safe.z; c.y = groundY(safe.x, safe.z);
+            c.phase += safeDt * 9.0;
+          }
+        }
+      }
+      rescueRings[0].visible = civState.some((c) => c.zone === 0 && c.state === "waiting");
+      rescueRings[1].visible = civState.some((c) => c.zone === 1 && c.state === "waiting");
+    }
+
+    evacProgress = Math.round((rescued / CIV_COUNT) * 100);
     if (status === "active") {
       if (aliveSquads === 0) {
         status = "overrun";
-      } else {
-        evacProgress = Math.min(100, evacProgress + safeDt * (emsAlive ? 1.4 : 0.8));
-        if (aliveCount === 0 && wave < maxWaves) {
-          spawnNextWave();
-        } else if ((aliveCount === 0 && wave >= maxWaves) || evacProgress >= 100) {
-          status = "cleared";
-        }
+      } else if (aliveCount === 0 && wave < maxWaves) {
+        spawnNextWave();
+      } else if ((aliveCount === 0 && wave >= maxWaves) || rescued >= CIV_COUNT) {
+        status = "cleared";
       }
     }
 
@@ -755,6 +869,8 @@ export function createZombieHordeSystem({
       alive,
       spawnedTotal,
       kills,
+      rescued,
+      totalCivilians: CIV_COUNT,
       evacProgress: Math.round(evacProgress),
       status,
       byKind,
@@ -777,10 +893,12 @@ export function createZombieHordeSystem({
     resetForSector,
     spawnNextWave,
     queryNearestTarget,
+    pickZombieAtWorld,
     damageZombie,
     applyBlastDamage,
     update,
     getStats,
+    getRescueZones: () => rescueZones,
     dispose,
   };
 }

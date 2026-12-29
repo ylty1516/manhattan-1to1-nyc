@@ -34,6 +34,11 @@ body.ui-hidden .gta-demo-crosshair {
   pointer-events: none !important;
 }
 
+body.nyc-crisis-mode #btn-character,
+body.nyc-crisis-mode #btn-quick-drive {
+  display: none !important;
+}
+
 /* ---------- Top-Right Ultra-Slim Floating Pill ---------- */
 .gta-chrome-pill {
   position: fixed;

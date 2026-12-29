@@ -2607,6 +2607,44 @@ async function initApp() {
   let tacticalHud = null;
   let tacticalOrderMode = ""; // "" | "artillery" | "barricade" | "clear"
   let legacyGtaEnabled = false;
+  let tacticalPaused = false;
+  let boxSelectStart = null;
+  let boxSelectDragging = false;
+  let lastTrafficVisible = false;
+  let lastPedsVisible = false;
+
+  function syncCrisisWorldIsolation() {
+    const isActionFree = isDriving() || isOnFoot();
+    const allowCivilianWorld = Boolean(legacyGtaEnabled || isActionFree);
+    const showTraffic = Boolean(trafficOn && allowCivilianWorld);
+    const showPeds = Boolean(trafficOn && allowCivilianWorld);
+    lastTrafficVisible = showTraffic;
+    lastPedsVisible = showPeds;
+    if (natureSystem && typeof natureSystem.setTrafficVisible === "function") {
+      natureSystem.setTrafficVisible(showTraffic);
+    }
+    if (pedSystem && typeof pedSystem.setVisible === "function") {
+      pedSystem.setVisible(showPeds);
+    }
+  }
+
+  function setTacticalPaused(next) {
+    tacticalPaused = Boolean(next);
+    if (tacticalHud && typeof tacticalHud.setPaused === "function") {
+      tacticalHud.setPaused(tacticalPaused);
+    }
+    return tacticalPaused;
+  }
+
+  function resetCurrentCrisisSector() {
+    roadCraters.restoreAll();
+    ManhattanGameAPI.restoreAll();
+    tacticalUnits.resetSquadHealth();
+    setTacticalPaused(false);
+    if (zombieHorde) zombieHorde.resetForSector(crisisSectors.getSector(crisisSectors.getActiveSectorId()));
+    sky.invalidateShadows();
+    forceShadowNow = true;
+  }
   const swappedTacticalChunks = new Set();
   let lastRevealSwapFrame = -99;
   const _lastRevealFocus = new THREE.Vector2(1e9, 1e9);
@@ -2801,7 +2839,8 @@ async function initApp() {
   function mountPedestrianSystem(sys) {
     if (!sys || pedSystem === sys) return;
     pedSystem = sys;
-    pedSystem.setVisible(trafficOn);
+    pedSystem.setVisible(false);
+    lastPedsVisible = false;
     if (typeof pedSystem.setOnPedKilled === "function") {
       pedSystem.setOnPedKilled(handlePedKilled);
     }
@@ -3817,6 +3856,11 @@ async function initApp() {
         if (typeof drivingAudio.playExplosionSfx === "function") drivingAudio.playExplosionSfx(1.0);
       } catch (_) {}
     },
+    playWeaponSfx: (kind, distM) => {
+      try {
+        if (typeof drivingAudio.playWeaponSound === "function") drivingAudio.playWeaponSound(kind, distM, 0.55);
+      } catch (_) {}
+    },
   });
   cityRoot.add(tacticalUnits.group);
 
@@ -3847,6 +3891,7 @@ async function initApp() {
     if (isDriving()) exitDrivingMode("orbit");
     if (worldMapModal && worldMapModal.isOpen()) worldMapModal.close();
     tacticalOrderMode = "";
+    setTacticalPaused(false);
     if (tacticalHud) {
       tacticalHud.setActiveSector(s.id);
       tacticalHud.setActiveOrder("", false);
@@ -3857,6 +3902,7 @@ async function initApp() {
     }
     tacticalUnits.deployToSector(s);
     if (zombieHorde) zombieHorde.resetForSector(s);
+    syncCrisisWorldIsolation();
     camCtrl.setTacticalPose(s.x, s.z, {
       yaw: s.yaw,
       pitch: s.pitch,
@@ -3947,7 +3993,9 @@ async function initApp() {
     raycaster.setFromCamera(pointer, camera);
     const gHit = raycastTerrainGround(raycaster.ray, 2500);
     if (gHit && gHit.point && tacticalUnits) {
-      tacticalUnits.issueMoveOrder(gHit.point.x, gHit.point.z);
+      const zHit = zombieHorde?.pickZombieAtWorld?.(gHit.point.x, gHit.point.z, 5.5);
+      if (zHit) tacticalUnits.issueFocusFire(zHit.idx, zHit.x, zHit.z);
+      else tacticalUnits.issueMoveOrder(gHit.point.x, gHit.point.z);
     }
   });
 
@@ -4833,6 +4881,13 @@ async function initApp() {
     }
     pointerStartedOnCanvas = e.target === canvas;
     downPos = { x: e.clientX, y: e.clientY };
+    if (camCtrl.getMode() === "tactical" && e.button === 0 && e.target === canvas && !tacticalOrderMode && !demolitionMode) {
+      boxSelectStart = { x: e.clientX, y: e.clientY };
+      boxSelectDragging = false;
+    } else {
+      boxSelectStart = null;
+      boxSelectDragging = false;
+    }
   });
 
   // Per W3C Pointer Events spec, holding RMB (button=2) suppresses chorded LMB `pointerdown`!
@@ -4863,6 +4918,12 @@ async function initApp() {
   window.addEventListener("pointermove", (e) => {
     if (isPrimaryFireHeld && (e.buttons & 1) === 0) {
       isPrimaryFireHeld = false;
+    }
+    if (boxSelectStart && (e.buttons & 1) !== 0 && camCtrl.getMode() === "tactical") {
+      if (Math.hypot(e.clientX - boxSelectStart.x, e.clientY - boxSelectStart.y) > 8) {
+        boxSelectDragging = true;
+        if (tacticalHud) tacticalHud.setBoxSelect(boxSelectStart.x, boxSelectStart.y, e.clientX, e.clientY, true);
+      }
     }
   });
   canvas.addEventListener("contextmenu", (e) => {
@@ -5408,6 +5469,27 @@ async function initApp() {
       return;
     }
     pointerStartedOnCanvas = false;
+
+    // Tactical Mode Left-Drag Box Selection & Left-Click Squad Selection (NEVER pop building real-estate card!)
+    if (camCtrl.getMode() === "tactical" && !tacticalOrderMode && !demolitionMode && tacticalUnits) {
+      const wasDragging = boxSelectDragging;
+      const bStart = boxSelectStart;
+      boxSelectStart = null;
+      boxSelectDragging = false;
+      if (tacticalHud) tacticalHud.setBoxSelect(0, 0, 0, 0, false);
+      if (wasDragging && bStart) {
+        tacticalUnits.selectSquadsInScreenRect(bStart.x, bStart.y, e.clientX, e.clientY, camera, e.shiftKey);
+        return;
+      }
+      if (Math.hypot(e.clientX - downPos.x, e.clientY - downPos.y) <= 8) {
+        const rectT = canvas.getBoundingClientRect();
+        const ndcX = ((e.clientX - rectT.left) / rectT.width) * 2 - 1;
+        const ndcY = -((e.clientY - rectT.top) / rectT.height) * 2 + 1;
+        tacticalUnits.pickSquadAtScreen(ndcX, ndcY, camera, e.shiftKey);
+      }
+      return;
+    }
+
     if (Math.hypot(e.clientX - downPos.x, e.clientY - downPos.y) > 6) return;
 
     const rect = canvas.getBoundingClientRect();
@@ -6541,14 +6623,14 @@ async function initApp() {
         const tf = camCtrl.getTacticalFocus();
         tacticalUnits.summonChopperSupport(tf.x, tf.z);
       } else if (act === "restore") {
-        roadCraters.restoreAll();
-        ManhattanGameAPI.restoreAll();
-        tacticalUnits.resetSquadHealth();
-        if (zombieHorde) zombieHorde.resetForSector(crisisSectors.getSector(crisisSectors.getActiveSectorId()));
+        resetCurrentCrisisSector();
       }
     },
     onNextWave: () => {
       if (zombieHorde) zombieHorde.spawnNextWave();
+    },
+    onTogglePause: () => {
+      setTacticalPaused(!tacticalPaused);
     },
   });
 
@@ -6624,6 +6706,7 @@ async function initApp() {
       if (minimalChrome && typeof minimalChrome.setLegacyGtaVisible === "function") {
         minimalChrome.setLegacyGtaVisible(legacyGtaEnabled);
       }
+      syncCrisisWorldIsolation();
     },
     onOpenChange: (open) => {
       document.body.classList.toggle("nyc-phone-open", open);
@@ -6727,6 +6810,7 @@ async function initApp() {
       if (minimalChrome && typeof minimalChrome.setLegacyGtaVisible === "function") {
         minimalChrome.setLegacyGtaVisible(legacyGtaEnabled);
       }
+      syncCrisisWorldIsolation();
     },
     onOpenChange: (open) => {
       if (open) {
@@ -6786,6 +6870,7 @@ async function initApp() {
       if (minimalChrome && typeof minimalChrome.setLegacyGtaVisible === "function") {
         minimalChrome.setLegacyGtaVisible(legacyGtaEnabled);
       }
+      syncCrisisWorldIsolation();
     },
     onOpenChange: (open) => {
       if (open) {
@@ -6869,6 +6954,7 @@ async function initApp() {
       if (minimalChrome && typeof minimalChrome.setLegacyGtaVisible === "function") {
         minimalChrome.setLegacyGtaVisible(legacyGtaEnabled);
       }
+      syncCrisisWorldIsolation();
     },
     onOpenChange: (open) => {
       if (open) {
@@ -6993,15 +7079,35 @@ async function initApp() {
     }
 
     if (camCtrl.getMode() === "tactical" && !isDriving() && !isOnFoot() && !worldMapModal.isOpen()) {
-      if (!e.repeat && e.code >= "Digit1" && e.code <= "Digit5") {
+      if (!e.repeat && e.code >= "Digit1" && e.code <= "Digit6") {
         const idx = Number(e.code.charCodeAt(5) - 49);
         tacticalUnits.selectSquad(idx, e.shiftKey);
         e.preventDefault();
         return;
       }
-      if (!e.repeat && e.code === "Digit0") {
+      if (!e.repeat && (e.code === "Digit0" || e.key === "F2")) {
         tacticalUnits.selectSquad(-1, false);
         e.preventDefault();
+        return;
+      }
+      if (!e.repeat && e.code === "Space") {
+        e.preventDefault();
+        setTacticalPaused(!tacticalPaused);
+        return;
+      }
+      if (!e.repeat && (e.key === "h" || e.key === "H")) {
+        e.preventDefault();
+        tacticalUnits.holdSelectedSquads();
+        return;
+      }
+      if (!e.repeat && (e.key === "k" || e.key === "K")) {
+        e.preventDefault();
+        resetCurrentCrisisSector();
+        return;
+      }
+      if (!e.repeat && (e.key === "v" || e.key === "V") && !legacyGtaEnabled) {
+        e.preventDefault();
+        tacticalUnits.selectSquad(4, false); // Select Squad #5 Mobile Rangers instead of spawning a yellow taxi!
         return;
       }
       if (!e.repeat && (e.key === "z" || e.key === "Z")) {
@@ -7037,6 +7143,11 @@ async function initApp() {
         if (zombieHorde) zombieHorde.spawnNextWave();
         return;
       }
+      if (!e.repeat && e.key === "F10") {
+        e.preventDefault();
+        document.body.classList.toggle("ui-hidden");
+        return;
+      }
     }
 
     if (radialWheel.isOpen() && radialWheel.handleKeyDown(e)) {
@@ -7051,8 +7162,9 @@ async function initApp() {
       return;
     }
 
-    // P toggles the GTA-5 NYC iFruit Smartphone (ArrowUp also opens in aerial/orbit when not walking/driving)
+    // P / ArrowUp / U only open GTA Smartphone / Shop when Legacy GTA Sandbox is enabled!
     if (
+      legacyGtaEnabled &&
       ((e.key === "p" || e.key === "P") || (e.key === "ArrowUp" && !isDriving() && !isOnFoot())) &&
       !e.repeat &&
       !e.ctrlKey &&
@@ -7064,8 +7176,7 @@ async function initApp() {
       return;
     }
 
-    // U toggles GTA Smartphone straight to the Cash Shop / Mystery Crates tab!
-    if ((e.key === "u" || e.key === "U") && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    if (legacyGtaEnabled && (e.key === "u" || e.key === "U") && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) {
       e.preventDefault();
       if (gtaSmartphone && typeof gtaSmartphone.toggleShop === "function") {
         gtaSmartphone.toggleShop();
@@ -7075,8 +7186,8 @@ async function initApp() {
       return;
     }
 
-    // K triggers instant Quick Ammo Refill ($500, or FREE emergency refill when cash < $500; works on foot & while driving!)
-    if ((e.key === "k" || e.key === "K") && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) {
+    // K triggers instant Quick Ammo Refill ONLY outside tactical mode
+    if (camCtrl.getMode() !== "tactical" && (e.key === "k" || e.key === "K") && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) {
       e.preventDefault();
       drivingAudio.initOnGesture();
       if (gtaGameplay && typeof gtaGameplay.quickRefillAmmo === "function") {
@@ -7957,6 +8068,15 @@ async function initApp() {
     tacticalHud,
     enterCrisisSector,
     triggerNextWave: () => (zombieHorde ? zombieHorde.spawnNextWave() : null),
+    isTacticalPaused: () => tacticalPaused,
+    setTacticalPaused,
+    isInspectorOpen: () => Boolean(inspPanel && !inspPanel.classList.contains("hidden")),
+    isSmartphoneOpen: () => Boolean(gtaSmartphone && gtaSmartphone.isOpen()),
+    getCrisisIsolationState: () => ({
+      trafficVisible: lastTrafficVisible,
+      pedsVisible: lastPedsVisible,
+      legacyGtaEnabled,
+    }),
     getCombatStats: () => ({
       horde: zombieHorde ? zombieHorde.getStats() : null,
       units: tacticalUnits ? tacticalUnits.getCombatTelemetry() : null,
@@ -8135,7 +8255,7 @@ async function initApp() {
       if (typeof natureSystem.getParkTreeTrunks === "function") {
         worldPhysics.registerTreeTrunks(natureSystem.getParkTreeTrunks());
       }
-      natureSystem.setTrafficVisible(trafficOn);
+      natureSystem.setTrafficVisible(lastTrafficVisible);
       await compileObjectParallelAsync(natureSystem.group, scene);
       cityRoot.add(natureSystem.group);
       registerStreetZoneMeshes(natureSystem.group, true);
@@ -8669,7 +8789,7 @@ async function initApp() {
     if (elevatedHighways) elevatedHighways.update(nightFactor, elapsed);
     if (tunnelsSystem) tunnelsSystem.update(nightFactor, elapsed);
     crisisSectors.update(dt, elapsed, nightFactor, camera.position);
-    if (zombieHorde && tacticalUnits) {
+    if (zombieHorde && tacticalUnits && !(tacticalPaused && camCtrl.getMode() === "tactical")) {
       zombieHorde.update(
         dt,
         elapsed,
@@ -8678,7 +8798,7 @@ async function initApp() {
         crisisSectors.getSector(crisisSectors.getActiveSectorId())
       );
     }
-    tacticalUnits.update(dt, elapsed, nightFactor);
+    tacticalUnits.update(dt, elapsed, nightFactor, tacticalPaused && camCtrl.getMode() === "tactical", camera);
     updateTacticalRevealChunks();
     if (tacticalHud) {
       tacticalHud.update(

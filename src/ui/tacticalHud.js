@@ -385,7 +385,7 @@ body.ui-hidden .tac-hud-root * {
   display: block;
 }
 
-/* ---- Floating 3D-Projected Squad & Subway Badges ---- */
+/* ---- Ultra-Compact Non-Occluding Floating Micro-Badges ---- */
 .tac-tag-layer {
   position: fixed;
   inset: 0;
@@ -400,16 +400,16 @@ body.ui-hidden .tac-hud-root * {
   transform: translate(-50%, -100%);
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  padding: 2px 7px 2px 3px;
-  border-radius: 5px;
-  background: rgba(9, 17, 29, 0.88);
-  border: 1px solid rgba(255, 255, 255, 0.25);
+  gap: 3px;
+  padding: 1px 5px 1px 2px;
+  border-radius: 4px;
+  background: rgba(9, 17, 29, 0.80);
+  border: 1px solid rgba(255, 255, 255, 0.22);
   color: #f8fafc;
-  font-size: 11px;
+  font-size: 9.5px;
   font-weight: 800;
   white-space: nowrap;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.46);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.36);
   cursor: pointer;
   pointer-events: auto;
   will-change: transform;
@@ -417,17 +417,33 @@ body.ui-hidden .tac-hud-root * {
 
 .tac-world-tag.is-selected {
   border-color: var(--tag-col, #f5be48);
-  box-shadow: 0 0 0 1px var(--tag-col, #f5be48), 0 6px 16px rgba(0, 0, 0, 0.56);
+  box-shadow: 0 0 0 1px var(--tag-col, #f5be48), 0 4px 10px rgba(0, 0, 0, 0.50);
 }
 
 .tac-world-num {
-  padding: 0 4px;
-  border-radius: 3px;
+  padding: 0 3px;
+  border-radius: 2px;
   background: var(--tag-col, #f5be48);
   color: #07101c;
   font-family: Consolas, monospace;
-  font-size: 10px;
+  font-size: 9px;
   font-weight: 900;
+}
+
+.tac-box-select {
+  position: fixed;
+  display: none;
+  border: 1.5px solid #38bdf8;
+  background: rgba(56, 189, 248, 0.14);
+  border-radius: 2px;
+  pointer-events: none;
+  z-index: 35;
+}
+
+.tac-wave-btn.is-paused {
+  border-color: rgba(250, 204, 21, 0.72);
+  background: rgba(234, 179, 8, 0.28);
+  color: #fef08a;
 }
 
 .tac-subway-tag {
@@ -470,6 +486,7 @@ const SQUAD_ICONS = {
   ems: `<svg class="tac-sq-ico" viewBox="0 0 24 16" fill="none"><rect x="9.5" y="1.5" width="5" height="13" rx="1" fill="#14b8a6"/><rect x="5" y="5.5" width="14" height="5" rx="1" fill="#14b8a6"/></svg>`,
   infantry: `<svg class="tac-sq-ico" viewBox="0 0 24 16" fill="none"><path d="M5 11l7-5 7 5M5 6l7-4 7 4" stroke="#ecb63e" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
   m1_tank: `<svg class="tac-sq-ico" viewBox="0 0 28 16" fill="none"><rect x="2" y="9" width="21" height="5" rx="2.5" fill="#d5995e"/><rect x="7" y="4.5" width="11" height="4.5" rx="1" fill="#f59e0b"/><rect x="17" y="5.8" width="10" height="2" rx="0.5" fill="#fde68a"/></svg>`,
+  mobile: `<svg class="tac-sq-ico" viewBox="0 0 24 16" fill="none"><path d="M13 1L4 9h6l-1 6 11-9h-6l-1-5z" fill="#a855f7" stroke="#f3e8ff" stroke-width="0.9"/></svg>`,
   m2_bradley: `<svg class="tac-sq-ico" viewBox="0 0 28 16" fill="none"><rect x="3" y="8.5" width="20" height="5.5" rx="2" fill="#68714f"/><rect x="8" y="4" width="9" height="4.5" rx="1" fill="#84cc16"/><rect x="16" y="5.5" width="8" height="1.8" rx="0.5" fill="#d9f99d"/></svg>`,
 };
 
@@ -478,6 +495,8 @@ const STATE_ZH = {
   moving: "机动",
   firing: "交火",
   healing: "救援",
+  holding: "驻守",
+  bleeding: "待救",
   blocked: "受阻",
   down: "失能",
 };
@@ -497,12 +516,15 @@ export function createTacticalHud({
   onAction,
   onSubwayTransfer,
   onNextWave,
+  onTogglePause,
 } = {}) {
   if (typeof document === "undefined" || !container) {
     return {
       update() {},
       setActiveSector() {},
       setActiveOrder() {},
+      setBoxSelect() {},
+      setPaused() {},
       setVisible() {},
       dispose() {},
     };
@@ -531,15 +553,17 @@ export function createTacticalHud({
       <span class="tac-sep"></span>
       <span class="tac-wave-stat">击杀 <strong id="tac-val-kills">0</strong></span>
       <span class="tac-sep"></span>
-      <span class="tac-wave-stat is-ok">撤离 <strong id="tac-val-evac">0%</strong></span>
+      <span class="tac-wave-stat is-ok">已救 <strong id="tac-val-evac">0/16</strong></span>
+      <button class="tac-wave-btn" id="tac-btn-pause" type="button" title="战术暂停/继续 [Space]">⏸ 暂停</button>
       <button class="tac-wave-btn" id="tac-btn-wave" type="button" title="立即召唤下一波尸潮 [N]">+波次 N</button>
     </div>
 
+    <div class="tac-box-select" id="tac-box-select"></div>
     <div class="tac-order-banner" id="tac-order-banner"></div>
     <div class="tac-tag-layer" id="tac-tag-layer"></div>
 
     <div class="tac-squad-bar" id="tac-squad-bar">
-      <div class="tac-squad-hint">1-5 选队 · 右键拖动旋转 · 右键点街道机动 · Tab 全区总览 · G/V 单兵/载具</div>
+      <div class="tac-squad-hint">左键点选/框选 · 1-6 选队 · F2 全选 · 右键移动/集火 · Space 暂停 · H 驻守 · Tab 全区</div>
       <div class="tac-squad-row" id="tac-squad-row"></div>
     </div>
 
@@ -569,11 +593,35 @@ export function createTacticalHud({
   const valKills = root.querySelector("#tac-val-kills");
   const valEvac = root.querySelector("#tac-val-evac");
   const waveBtn = root.querySelector("#tac-btn-wave");
+  const pauseBtn = root.querySelector("#tac-btn-pause");
+  const boxSelEl = root.querySelector("#tac-box-select");
   const squadRow = root.querySelector("#tac-squad-row");
   const squadBar = root.querySelector("#tac-squad-bar");
   const supportBox = root.querySelector("#tac-support-box");
   const tagLayer = root.querySelector("#tac-tag-layer");
   const orderBanner = root.querySelector("#tac-order-banner");
+
+  if (pauseBtn) {
+    pauseBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      pauseBtn.blur();
+      if (onTogglePause) onTogglePause();
+    });
+  }
+  function setPaused(paused) {
+    if (!pauseBtn) return;
+    pauseBtn.classList.toggle("is-paused", Boolean(paused));
+    pauseBtn.textContent = paused ? "▶ 继续" : "⏸ 暂停";
+  }
+  function setBoxSelect(x0, y0, x1, y1, active) {
+    if (!boxSelEl) return;
+    if (!active) { boxSelEl.style.display = "none"; return; }
+    boxSelEl.style.display = "block";
+    boxSelEl.style.left = `${Math.min(x0, x1)}px`;
+    boxSelEl.style.top = `${Math.min(y0, y1)}px`;
+    boxSelEl.style.width = `${Math.abs(x1 - x0)}px`;
+    boxSelEl.style.height = `${Math.abs(y1 - y0)}px`;
+  }
 
   if (waveBtn) {
     waveBtn.addEventListener("click", (e) => {
@@ -702,13 +750,15 @@ export function createTacticalHud({
 
     if (isTac && zombieHorde && typeof zombieHorde.getStats === "function") {
       const zs = zombieHorde.getStats();
-      const wk = `${zs.wave}/${zs.maxWaves}|${zs.alive}|${zs.kills}|${zs.evacProgress}|${zs.status}`;
+      const wk = `${zs.wave}/${zs.maxWaves}|${zs.alive}|${zs.kills}|${zs.rescued}|${zs.totalCivilians}|${zs.status}`;
       if (wk !== lastWaveKey) {
         lastWaveKey = wk;
         if (valWave) valWave.textContent = `${zs.wave}/${zs.maxWaves}`;
         if (valAlive) valAlive.textContent = String(zs.alive);
         if (valKills) valKills.textContent = String(zs.kills);
-        if (valEvac) valEvac.textContent = zs.status === "cleared" ? "完成" : zs.status === "overrun" ? "失守" : `${zs.evacProgress}%`;
+        if (valEvac) {
+          valEvac.textContent = zs.status === "cleared" ? "完成" : zs.status === "overrun" ? "失守" : `${zs.rescued ?? 0}/${zs.totalCivilians ?? 16}`;
+        }
       }
     }
 
@@ -764,7 +814,7 @@ export function createTacticalHud({
         if (tc.vis) { el.style.display = "none"; tc.vis = false; }
         continue;
       }
-      placed.push({ el, cache: tc, sx, sy, hw: 44, hh: 15, isSubway: false });
+      placed.push({ el, cache: tc, sx, sy: sy - 16, hw: 28, hh: 10, isSubway: false });
     }
 
     const portals = crisisSectors?.getSubwayPortals?.() || [];
@@ -832,6 +882,8 @@ export function createTacticalHud({
     update,
     setActiveSector,
     setActiveOrder,
+    setBoxSelect,
+    setPaused,
     setVisible,
     dispose,
   };
