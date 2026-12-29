@@ -164,13 +164,14 @@ export function getRecommendedExposure(hour = 16.75, weather = "golden") {
 // Tight shadowBounds.halfExtent <= 165m keeps RTX 3060 locked at 60+ FPS with ZERO FBO/texture reallocations!
 // Tier 0  = +/-240m @ 2048px -> 23.4 cm/texel street & plaza shadow precision!
 export const DRIVING_SHADOW_EXTENT = 140;
+export const TACTICAL_SHADOW_EXTENT = 115;
 const STREET_LOOKAHEAD_BIAS_M = 45.0;
 const STREET_SHADOW_INTERVAL_MS = 32.0; // ~30 Hz (>= 32ms) alternating shadow refresh during steady driving/walking!
 const STREET_SHADOW_NEAR = 20;
 const STREET_SHADOW_FAR = 520;
 const SHADOW_TIERS = [240, 1250, 2400];
 
-export function createSkySystem(scene, renderer = null) {
+export function createSkySystem(scene, renderer = null, options = {}) {
   // ---------- 1. 3-Band Rayleigh + Ozone + Mie Physical Sky Dome ----------
   const skyUniforms = {
     uTopColor: { value: new THREE.Color(0x143884) },
@@ -596,11 +597,16 @@ export function createSkySystem(scene, renderer = null) {
   }
 
   // ---------- 3. Altitude-Adaptive Crisp Texel-Snapped Shadows + Motion-Gated Refresh ----------
-  let currentShadowRes = 2048;
+  const defaultShadowRes =
+    options && Number.isFinite(options.shadowRes) && options.shadowRes >= 512
+      ? Math.round(options.shadowRes)
+      : 2048;
+  let currentShadowRes = defaultShadowRes;
   let currentTier = -1;
   let currentBounds = SHADOW_TIERS[1];
   let drivingShadowMode = false;
   let onFootShadowMode = false;
+  let tacticalShadowMode = false;
 
   // Smart motion-gated shadow-map refresh state (0 allocations!)
   let _shadowDirty = true;
@@ -737,7 +743,13 @@ export function createSkySystem(scene, renderer = null) {
   }
 
   function isStreetShadowTier() {
-    return drivingShadowMode || onFootShadowMode;
+    return drivingShadowMode || onFootShadowMode || tacticalShadowMode;
+  }
+
+  function resolveDesiredShadowBounds() {
+    if (tacticalShadowMode) return TACTICAL_SHADOW_EXTENT;
+    if (drivingShadowMode || onFootShadowMode) return DRIVING_SHADOW_EXTENT;
+    return SHADOW_TIERS[currentTier >= 0 ? currentTier : 0];
   }
 
   function applyShadowFrustumBounds(nextBounds) {
@@ -882,6 +894,13 @@ export function createSkySystem(scene, renderer = null) {
       const nextFoot = Boolean(opts.isOnFoot);
       if (nextFoot !== onFootShadowMode) {
         onFootShadowMode = nextFoot;
+        _shadowDirty = true;
+      }
+    }
+    if (opts.isTactical !== undefined) {
+      const nextTac = Boolean(opts.isTactical);
+      if (nextTac !== tacticalShadowMode) {
+        tacticalShadowMode = nextTac;
         _shadowDirty = true;
       }
     }
@@ -1135,7 +1154,7 @@ export function createSkySystem(scene, renderer = null) {
     // Constant 2048x2048 shadow map across driving & non-driving avoids ANY FBO reallocation hitch when
     // entering/exiting cars; +/-140m street frustum + tight [20..520] depth span delivers 13.67cm/texel
     // precision + smooth 28m perimeter dissolve at 30 Hz moving / 0 Hz static!
-    const targetRes = quality === "perf" ? 1024 : 2048;
+    const targetRes = quality === "perf" ? 1024 : defaultShadowRes;
     if (targetRes !== currentShadowRes) {
       currentShadowRes = targetRes;
       sunLight.shadow.mapSize.set(targetRes, targetRes);
@@ -1153,7 +1172,7 @@ export function createSkySystem(scene, renderer = null) {
       currentTier = nextTier;
     }
     const streetMode = isStreetShadowTier();
-    const desiredBounds = streetMode ? DRIVING_SHADOW_EXTENT : SHADOW_TIERS[currentTier];
+    const desiredBounds = resolveDesiredShadowBounds();
     applyShadowFrustumBounds(desiredBounds);
 
     let tx = cameraTarget ? cameraTarget.x : 0;
@@ -1300,9 +1319,7 @@ export function createSkySystem(scene, renderer = null) {
     const next = Boolean(isDriving);
     if (next === drivingShadowMode) return false;
     drivingShadowMode = next;
-    const desiredBounds = isStreetShadowTier()
-      ? DRIVING_SHADOW_EXTENT
-      : SHADOW_TIERS[currentTier >= 0 ? currentTier : 0];
+    const desiredBounds = resolveDesiredShadowBounds();
     applyShadowFrustumBounds(desiredBounds);
     updateShadowLightTransform(snappedTarget.x, snappedTarget.z);
     _shadowDirty = true;
@@ -1376,9 +1393,7 @@ export function createSkySystem(scene, renderer = null) {
       drivingShadowMode = nextDrv;
       const nextStreet = isStreetShadowTier();
       if (nextStreet !== prevStreet) {
-        const desiredBounds = nextStreet
-          ? DRIVING_SHADOW_EXTENT
-          : SHADOW_TIERS[currentTier >= 0 ? currentTier : 0];
+        const desiredBounds = resolveDesiredShadowBounds();
         applyShadowFrustumBounds(desiredBounds);
         _shadowDirty = true;
         if (camPos && Number.isFinite(camPos.x) && Number.isFinite(camPos.z)) {

@@ -634,7 +634,13 @@ export function createTacticalHud({
   let activeOrder = "";
   let cardsBuilt = false;
   const cardEls = [];
+  const cardStateEls = [];
+  const cardHpEls = [];
   const tagEls = [];
+  let lastSquadBarDisp = "";
+  let lastSupportDisp = "";
+  let lastWaveDisp = "";
+  let lastTagPoseKey = "";
   const subwayEl = document.createElement("button");
   subwayEl.className = "tac-subway-tag";
   subwayEl.type = "button";
@@ -700,6 +706,8 @@ export function createTacticalHud({
       });
       squadRow.appendChild(card);
       cardEls.push(card);
+      cardStateEls.push(card.querySelector('[data-role="state"]'));
+      cardHpEls.push(card.querySelector('[data-role="hp"]'));
 
       const tag = document.createElement("button");
       tag.type = "button";
@@ -744,9 +752,20 @@ export function createTacticalHud({
     root.classList.toggle("is-hidden", isAction);
     if (isAction) return;
 
-    squadBar.style.display = isTac || mode === "orbit" ? "flex" : "none";
-    supportBox.style.display = isTac ? "block" : "none";
-    if (wavePill) wavePill.style.display = isTac ? "inline-flex" : "none";
+    const nextSquadDisp = isTac || mode === "orbit" ? "flex" : "none";
+    if (nextSquadDisp !== lastSquadBarDisp) {
+      lastSquadBarDisp = nextSquadDisp;
+      squadBar.style.display = nextSquadDisp;
+    }
+    const nextSupportDisp = isTac ? "block" : "none";
+    if (nextSupportDisp !== lastSupportDisp) {
+      lastSupportDisp = nextSupportDisp;
+      supportBox.style.display = nextSupportDisp;
+    }
+    if (wavePill && nextSupportDisp !== lastWaveDisp) {
+      lastWaveDisp = nextSupportDisp;
+      wavePill.style.display = isTac ? "inline-flex" : "none";
+    }
 
     if (isTac && zombieHorde && typeof zombieHorde.getStats === "function") {
       const zs = zombieHorde.getStats();
@@ -776,9 +795,9 @@ export function createTacticalHud({
       for (let i = 0; i < states.length; i++) {
         const sq = states[i];
         cardEls[i]?.classList.toggle("is-selected", sq.selected);
-        const stEl = cardEls[i]?.querySelector('[data-role="state"]');
+        const stEl = cardStateEls[i];
         if (stEl) stEl.textContent = STATE_ZH[sq.state] || "待命";
-        const hpEl = cardEls[i]?.querySelector('[data-role="hp"]');
+        const hpEl = cardHpEls[i];
         if (hpEl) {
           const pct = sq.hpMax > 0 ? Math.max(0, Math.min(100, Math.round((sq.hp / sq.hpMax) * 100))) : 100;
           hpEl.style.width = `${pct}%`;
@@ -788,10 +807,27 @@ export function createTacticalHud({
       }
     }
 
-    // Project floating 3D badges + 3-iteration AABB anti-overlap repulsion so Subway NEVER overlaps M2/squads!
+    // Project floating 3D badges + 6-iteration AABB anti-overlap repulsion ONLY when camera/squads move!
     const showTags = isTac && !isAtlas && camera;
     const w = window.innerWidth;
     const h = window.innerHeight;
+    const portals = crisisSectors?.getSubwayPortals?.() || [];
+    activeSubwayPortal = portals[0] || null;
+
+    let poseKey = `${showTags ? 1 : 0}|${w}x${h}`;
+    if (showTags) {
+      const m = camera.matrixWorldInverse.elements;
+      poseKey += `|${Math.round(m[0] * 100)},${Math.round(m[4] * 100)},${Math.round(m[8] * 100)},${Math.round(m[12] * 10)},${Math.round(m[13] * 10)},${Math.round(m[14] * 10)}|${Math.round(camera.fov * 10)}`;
+      for (let i = 0; i < states.length; i++) {
+        poseKey += `|${Math.round(states[i].x * 4)},${Math.round(states[i].z * 4)}`;
+      }
+      if (activeSubwayPortal) {
+        poseKey += `|S${Math.round(activeSubwayPortal.x)},${Math.round(activeSubwayPortal.z)}`;
+      }
+    }
+    if (poseKey === lastTagPoseKey) return;
+    lastTagPoseKey = poseKey;
+
     const placed = [];
 
     for (let i = 0; i < tagEls.length; i++) {
@@ -817,8 +853,6 @@ export function createTacticalHud({
       placed.push({ el, cache: tc, sx, sy: sy - 16, hw: 28, hh: 10, isSubway: false });
     }
 
-    const portals = crisisSectors?.getSubwayPortals?.() || [];
-    activeSubwayPortal = portals[0] || null;
     if (showTags && activeSubwayPortal) {
       _proj.set(activeSubwayPortal.x, activeSubwayPortal.y, activeSubwayPortal.z).project(camera);
       const sx = Math.round((_proj.x * 0.5 + 0.5) * w);

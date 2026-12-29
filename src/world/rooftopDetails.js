@@ -1321,8 +1321,9 @@ export async function buildRooftopDetails(url) {
   }
 
   let lastHideHighAlt = false;
+  const highAltHideSet = new Set(highAltHideMeshes);
 
-  function update(time, nightFactor, cameraPos = null) {
+  function update(time, nightFactor, cameraPos = null, focusPos = null, maxCullDist = Infinity) {
     const nf = THREE.MathUtils.clamp(nightFactor || 0, 0, 1);
     const t = Number.isFinite(time) ? time : 0;
 
@@ -1330,12 +1331,46 @@ export async function buildRooftopDetails(url) {
     // hide tiny rooftop sky-gardens & skylights above 950m overview altitude (0 GPU cost when sub-pixel!)
     const alt = cameraPos && Number.isFinite(cameraPos.y) ? cameraPos.y : 0;
     const hideHighAlt = alt > 950;
-    if (hideHighAlt !== lastHideHighAlt) {
-      lastHideHighAlt = hideHighAlt;
-      const showFine = !hideHighAlt;
-      for (let i = 0; i < highAltHideMeshes.length; i++) {
-        highAltHideMeshes[i].visible = showFine;
+    lastHideHighAlt = hideHighAlt;
+
+    const ref = focusPos || cameraPos;
+    const hasRef = Boolean(ref && Number.isFinite(ref.x) && Number.isFinite(ref.z));
+    const useDistCull =
+      hasRef && (Number.isFinite(maxCullDist) || (alt > 0 && alt < 360));
+    const effMaxDist = Number.isFinite(maxCullDist)
+      ? maxCullDist
+      : alt < 180
+        ? 1600
+        : 3200;
+    const effMaxDistSq = effMaxDist * effMaxDist;
+
+    for (let i = 0; i < allClusterMeshes.length; i++) {
+      const mesh = allClusterMeshes[i];
+      if (!mesh) continue;
+      let vis = !(hideHighAlt && highAltHideSet.has(mesh));
+      if (vis && useDistCull) {
+        const bb = mesh.userData?.bboxXZ;
+        if (bb) {
+          let minX, maxX, minZ, maxZ;
+          if ((Array.isArray(bb) || ArrayBuffer.isView(bb)) && bb.length >= 4) {
+            minX = bb[0];
+            minZ = bb[1];
+            maxX = bb[2];
+            maxZ = bb[3];
+          } else {
+            minX = bb.minX;
+            maxX = bb.maxX;
+            minZ = bb.minZ;
+            maxZ = bb.maxZ;
+          }
+          if (Number.isFinite(minX) && Number.isFinite(maxX) && Number.isFinite(minZ) && Number.isFinite(maxZ)) {
+            const dx = ref.x < minX ? minX - ref.x : ref.x > maxX ? ref.x - maxX : 0.0;
+            const dz = ref.z < minZ ? minZ - ref.z : ref.z > maxZ ? ref.z - maxZ : 0.0;
+            vis = dx * dx + dz * dz <= effMaxDistSq;
+          }
+        }
       }
+      if (mesh.visible !== vis) mesh.visible = vis;
     }
 
     if (beaconMat) {

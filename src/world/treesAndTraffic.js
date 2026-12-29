@@ -1960,8 +1960,8 @@ export async function buildTreesAndTraffic(
     }
   }
 
-  // Zero-GC per-frame 2-tier tree LOD & street-level distance culling sync
-  function updateTreeTileLODs(cameraPos) {
+  // Zero-GC per-frame 2-tier tree LOD & street-level/tactical distance culling sync
+  function updateTreeTileLODs(cameraPos, focusPos = null, maxTreeDist = Infinity) {
     const len = treeTileEntries.length;
     if (len === 0 || !cameraPos) return;
     const camX = cameraPos.x;
@@ -1969,11 +1969,17 @@ export async function buildTreesAndTraffic(
     const camZ = cameraPos.z;
     if (!Number.isFinite(camX) || !Number.isFinite(camY) || !Number.isFinite(camZ)) return;
 
+    const useTacDist = Number.isFinite(maxTreeDist);
+    const refX = useTacDist && focusPos && Number.isFinite(focusPos.x) ? focusPos.x : camX;
+    const refZ = useTacDist && focusPos && Number.isFinite(focusPos.z) ? focusPos.z : camZ;
+
     const camAGL = Math.max(0.0, camY - safeSampleTerrain(camX, camZ));
     const hEff = camY < camAGL ? camY : camAGL;
-    const cullByDist = hEff < 100.0;
+    const cullByDist = useTacDist || hEff < 100.0;
     let maxDistSq = Infinity;
-    if (cullByDist) {
+    if (useTacDist) {
+      maxDistSq = maxTreeDist * maxTreeDist;
+    } else if (cullByDist) {
       const zt = hEff <= 45.0 ? 0.0 : (hEff - 45.0) / 55.0;
       const maxDist = 1350.0 + zt * 4150.0;
       maxDistSq = maxDist * maxDist;
@@ -1981,8 +1987,8 @@ export async function buildTreesAndTraffic(
 
     for (let i = 0; i < len; i++) {
       const t = treeTileEntries[i];
-      const dx = camX < t.minX ? t.minX - camX : camX > t.maxX ? camX - t.maxX : 0.0;
-      const dz = camZ < t.minZ ? t.minZ - camZ : camZ > t.maxZ ? camZ - t.maxZ : 0.0;
+      const dx = refX < t.minX ? t.minX - refX : refX > t.maxX ? refX - t.maxX : 0.0;
+      const dz = refZ < t.minZ ? t.minZ - refZ : refZ > t.maxZ ? refZ - t.maxZ : 0.0;
       const xzSq = dx * dx + dz * dz;
 
       if (cullByDist && xzSq > maxDistSq) {
@@ -6409,9 +6415,9 @@ export async function buildTreesAndTraffic(
     ferryWinMesh.instanceMatrix.needsUpdate = true;
   }
 
-  function update(dt, nightFactor, elapsed = undefined, cameraPos = null) {
-    // Always sync 2-tier park tree LODs & street-level culling even if traffic is toggled off!
-    updateTreeTileLODs(cameraPos);
+  function update(dt, nightFactor, elapsed = undefined, cameraPos = null, focusPos = null, maxTreeDist = Infinity) {
+    // Always sync 2-tier park tree LODs & street-level/tactical culling even if traffic is toggled off!
+    updateTreeTileLODs(cameraPos, focusPos, maxTreeDist);
     if (!trafficVisible) return;
     const clampedDt = Number.isFinite(dt) ? Math.max(0, Math.min(0.05, dt)) : 0;
     const nf = THREE.MathUtils.clamp(nightFactor || 0, 0, 1);

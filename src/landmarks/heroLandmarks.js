@@ -6222,6 +6222,40 @@ export function buildHeroLandmarks(sampleTerrain, extraBuilders = []) {
   const megaBatch = megaBatchHeroLandmarksByZone(group, nightEmissives);
   const { landmarks, heroBounds, getLandmarkAt, updateMegaNight } = megaBatch;
 
+  // Precompute world-space XZ bounds on HeroZone_* mega-batch meshes for zero-GC tactical distance culling
+  const heroZoneCullEntries = [];
+  group.updateMatrixWorld(true);
+  const _hzBox = new THREE.Box3();
+  group.traverse((obj) => {
+    if (!obj || !obj.isMesh || !obj.name || !obj.name.startsWith("HeroZone_")) return;
+    if (!obj.geometry) return;
+    if (!obj.geometry.boundingBox) obj.geometry.computeBoundingBox();
+    if (!obj.geometry.boundingBox) return;
+    _hzBox.copy(obj.geometry.boundingBox).applyMatrix4(obj.matrixWorld);
+    heroZoneCullEntries.push({
+      mesh: obj,
+      minX: _hzBox.min.x,
+      maxX: _hzBox.max.x,
+      minZ: _hzBox.min.z,
+      maxZ: _hzBox.max.z,
+    });
+  });
+
+  function setDistanceCull(refX, refZ, maxDist = Infinity) {
+    const cull = Number.isFinite(maxDist) && Number.isFinite(refX) && Number.isFinite(refZ);
+    const maxDistSq = cull ? maxDist * maxDist : Infinity;
+    for (let i = 0; i < heroZoneCullEntries.length; i++) {
+      const e = heroZoneCullEntries[i];
+      let show = true;
+      if (cull) {
+        const dx = refX < e.minX ? e.minX - refX : refX > e.maxX ? refX - e.maxX : 0.0;
+        const dz = refZ < e.minZ ? e.minZ - refZ : refZ > e.maxZ ? refZ - e.maxZ : 0.0;
+        show = dx * dx + dz * dz <= maxDistSq;
+      }
+      if (e.mesh.visible !== show) e.mesh.visible = show;
+    }
+  }
+
   function update(time, nightFactor) {
     updateMegaNight(nightFactor);
     for (let i = 0; i < nightEmissives.length; i++) {
@@ -6239,7 +6273,7 @@ export function buildHeroLandmarks(sampleTerrain, extraBuilders = []) {
     }
   }
 
-  return { group, update, ctx, nightEmissives, landmarks, heroBounds, getLandmarkAt };
+  return { group, update, setDistanceCull, ctx, nightEmissives, landmarks, heroBounds, getLandmarkAt };
 }
 
 // ============================================================================
@@ -6253,19 +6287,27 @@ export function buildHeroLandmarks(sampleTerrain, extraBuilders = []) {
 // ============================================================================
 
 const HERO_MEGA_ZONE_DEFS = [
-  { name: "HeroZone_0_FiDi_Liberty", minZ: 2200, maxZ: Infinity },
+  { name: "HeroZone_0a_FiDi_CivicBridge", minZ: 2200, maxZ: 3650 },
+  { name: "HeroZone_0b_FiDi_WTC_Liberty", minZ: 3650, maxZ: Infinity },
   { name: "HeroZone_1_Downtown_Chelsea", minZ: -150, maxZ: 2200 },
-  { name: "HeroZone_2_MidtownSouth_Core", minZ: -850, maxZ: -150 },
+  { name: "HeroZone_2a_MidtownWest_HudsonYards", minZ: -850, maxZ: -150 },
+  { name: "HeroZone_2b_MidtownCenter_Bryant", minZ: -850, maxZ: -150 },
+  { name: "HeroZone_2c_MidtownEast_GrandCentral", minZ: -850, maxZ: -150 },
   { name: "HeroZone_3_MidtownNorth_CPS", minZ: -1850, maxZ: -850 },
   { name: "HeroZone_4_UES_UWS_Uptown", minZ: -Infinity, maxZ: -1850 },
 ];
 
-function getHeroMegaZoneIndex(z) {
+function getHeroMegaZoneIndex(z, x = 0) {
+  if (z >= 3650) return 1;
   if (z >= 2200) return 0;
-  if (z >= -150) return 1;
-  if (z >= -850) return 2;
-  if (z >= -1850) return 3;
-  return 4;
+  if (z >= -150) return 2;
+  if (z >= -850) {
+    if (x < -450) return 3;
+    if (x > 550) return 5;
+    return 4;
+  }
+  if (z >= -1850) return 6;
+  return 7;
 }
 
 const MEGA_COMMON_FRAG_HELPERS = /* glsl */ `
@@ -7172,7 +7214,7 @@ function megaBatchHeroLandmarksByZone(rootGroup, nightEmissives) {
     const ch = origChildren[i];
     if (ch === streetDetailsGroup) continue;
     const bc = ch.userData?.boundsCenter || ch.position;
-    const zi = getHeroMegaZoneIndex(bc.z);
+    const zi = getHeroMegaZoneIndex(bc.z, bc.x);
     const zb = zoneBuckets[zi];
     const proxy = proxyByGroup.get(ch);
     const bldgSeed = computeLandmarkBldgSeed(ch.position.x, ch.position.z);

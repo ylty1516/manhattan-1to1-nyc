@@ -13,6 +13,7 @@ import { createCloudSystem } from "./shaders/cloudSystem.js";
 import { createPostProcessPipeline } from "./shaders/postProcess.js";
 import { createCameraController } from "./controls/cameraController.js";
 import { createFramePacer, computeOptimalMaxDpr } from "./core/framePacer.js";
+import { createTiledGroundLayer } from "./world/groundTileGrid.js";
 
 // Exact 16-Archetype NYC Architectural Styles matching world-compiler & buildingMaterial v5
 const STYLE_LABELS = [
@@ -2082,6 +2083,23 @@ async function initApp() {
     logarithmicDepthBuffer: false,
     powerPreference: "high-performance",
   });
+  // Detect integrated GPU (e.g., Windows Optimus Intel Iris Xe / software rasterizers) so we can keep
+  // full-color AgX tone mapping locked at 60 FPS without 13-pass RGBA16F post-process bandwidth stalls.
+  const _glCtx = renderer.getContext();
+  const _dbgInfoExt = _glCtx && _glCtx.getExtension ? _glCtx.getExtension("WEBGL_debug_renderer_info") : null;
+  const gpuRendererStr = _glCtx
+    ? String(_dbgInfoExt ? _glCtx.getParameter(_dbgInfoExt.UNMASKED_RENDERER_WEBGL) : _glCtx.getParameter(_glCtx.RENDERER))
+    : "";
+  const isIntegratedGpu = /Intel\(R\).*(Iris|UHD|HD Graphics)|Intel.*Graphics|SwiftShader|llvmpipe|Microsoft Basic/i.test(
+    gpuRendererStr
+  );
+  if (isIntegratedGpu) {
+    // Slightly leaner high-mode pixel cap on iGPU (~1.05M px vs 1.1M px) while keeping 1440x900 razor-sharp
+    currentMaxDpr = Math.min(
+      currentMaxDpr,
+      Math.max(0.5, Math.floor(Math.sqrt(1_050_000 / Math.max(1, window.innerWidth * window.innerHeight)) * 1000) / 1000)
+    );
+  }
   // Unlock ANGLE/D3D11 multi-threaded KHR_parallel_shader_compile across all CPU cores!
   // Three.js default `checkShaderErrors = true` forces synchronous gl.getProgramInfoLog() serialization (+15..25s boot stall).
   renderer.debug.checkShaderErrors =
@@ -2091,7 +2109,7 @@ async function initApp() {
   renderer.setPixelRatio(currentMaxDpr);
   renderer.setSize(window.innerWidth, window.innerHeight, false);
   renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.type = isIntegratedGpu ? THREE.PCFShadowMap : THREE.PCFSoftShadowMap;
   renderer.toneMapping = THREE.AgXToneMapping;
   renderer.toneMappingExposure = 1.08;
   renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -2101,13 +2119,16 @@ async function initApp() {
   const camera = new THREE.PerspectiveCamera(48, window.innerWidth / window.innerHeight, 0.85, 42000);
   camera.position.set(OPENING_CAM_POS[0], OPENING_CAM_POS[1], OPENING_CAM_POS[2]);
 
-  const sky = createSkySystem(scene, renderer);
+  const sky = createSkySystem(scene, renderer, { shadowRes: isIntegratedGpu ? 1024 : 2048 });
   const cloudSystem = createCloudSystem(scene);
   let postProcess;
   try {
     postProcess = createPostProcessPipeline(renderer, scene, camera);
     if (typeof postProcess.setQuality === "function") {
       postProcess.setQuality(currentQuality);
+    }
+    if (isIntegratedGpu && currentQuality === "high" && typeof postProcess.setAutoBypassComposer === "function") {
+      postProcess.setAutoBypassComposer(true);
     }
   } catch (ppErr) {
     console.warn("Post-processing fallback to direct render:", ppErr);
@@ -2139,7 +2160,9 @@ async function initApp() {
     targetFps: 60,
     locked: true,
     adaptiveScale: true,
-    scaleSteps: [1.0, 0.92, 0.85, 0.78, 0.72],
+    scaleSteps: isIntegratedGpu ? [1.0, 0.90, 0.80, 0.72] : [1.0, 0.92, 0.85, 0.78],
+    scaleDownHoldMs: isIntegratedGpu ? 400 : 450,
+    scaleCooldownMs: isIntegratedGpu ? 900 : 1500,
   });
   framePacer.applyScaleToRenderer(
     renderer,
@@ -2525,31 +2548,39 @@ async function initApp() {
   scene.add(oceanPlane);
 
   const landMat = createSidewalkMaterial();
-  const landMesh = new THREE.Mesh(landGeo, landMat);
-  landMesh.name = "Manhattan_Landmass";
-  landMesh.receiveShadow = true;
+  const landTiled = createTiledGroundLayer("Manhattan_Landmass", landGeo, landMat, {
+    cellSize: 450,
+    receiveShadow: true,
+    castShadow: false,
+    releaseIndexCpu: true,
+  });
+  const landMesh = landTiled.fullMesh;
   disableRaycastIfReleased(landMesh);
-  freezeStaticMesh(landMesh);
-  cityRoot.add(landMesh);
+  cityRoot.add(landTiled.group);
 
+  let sidewalksTiled = null;
   let sidewalksMesh = null;
   if (sidewalksGeo) {
-    sidewalksMesh = new THREE.Mesh(sidewalksGeo, landMat);
-    sidewalksMesh.name = "Manhattan_Sidewalks";
-    sidewalksMesh.receiveShadow = true;
-    sidewalksMesh.castShadow = false;
-    sidewalksMesh.raycast = () => {};
-    freezeStaticMesh(sidewalksMesh);
-    cityRoot.add(sidewalksMesh);
+    sidewalksTiled = createTiledGroundLayer("Manhattan_Sidewalks", sidewalksGeo, landMat, {
+      cellSize: 450,
+      receiveShadow: true,
+      castShadow: false,
+      releaseIndexCpu: false,
+    });
+    sidewalksMesh = sidewalksTiled.fullMesh;
+    cityRoot.add(sidewalksTiled.group);
   }
 
   const parksMat = createParkGroundMaterial();
-  const parksMesh = new THREE.Mesh(parksGeo, parksMat);
-  parksMesh.name = "Manhattan_Parks";
-  parksMesh.receiveShadow = true;
+  const parksTiled = createTiledGroundLayer("Manhattan_Parks", parksGeo, parksMat, {
+    cellSize: 450,
+    receiveShadow: true,
+    castShadow: false,
+    releaseIndexCpu: true,
+  });
+  const parksMesh = parksTiled.fullMesh;
   disableRaycastIfReleased(parksMesh);
-  freezeStaticMesh(parksMesh);
-  cityRoot.add(parksMesh);
+  cityRoot.add(parksTiled.group);
 
   const lakesMesh = new THREE.Mesh(lakesGeo, lakeWaterMat);
   lakesMesh.name = "CentralPark_Lakes";
@@ -2566,24 +2597,30 @@ async function initApp() {
   cityRoot.add(piersMesh);
 
   const roadMat = createRoadMaterial();
-  const roadsMesh = new THREE.Mesh(roadsGeo, roadMat);
-  roadsMesh.name = "Manhattan_Streets";
-  roadsMesh.receiveShadow = true;
+  const roadsTiled = createTiledGroundLayer("Manhattan_Streets", roadsGeo, roadMat, {
+    cellSize: 450,
+    receiveShadow: true,
+    castShadow: false,
+    releaseIndexCpu: true,
+  });
+  const roadsMesh = roadsTiled.fullMesh;
   disableRaycastIfReleased(roadsMesh);
-  freezeStaticMesh(roadsMesh);
-  cityRoot.add(roadsMesh);
+  cityRoot.add(roadsTiled.group);
 
   const roadMarkingsMat = createRoadMarkingsMaterial();
+  let roadMarkingsTiled = null;
   let roadMarkingsMesh = null;
   if (roadMarkingsGeo) {
-    roadMarkingsMesh = new THREE.Mesh(roadMarkingsGeo, roadMarkingsMat);
-    roadMarkingsMesh.name = "Manhattan_Road_Markings";
-    roadMarkingsMesh.receiveShadow = true;
-    roadMarkingsMesh.castShadow = false;
-    roadMarkingsMesh.renderOrder = 2;
+    roadMarkingsTiled = createTiledGroundLayer("Manhattan_Road_Markings", roadMarkingsGeo, roadMarkingsMat, {
+      cellSize: 450,
+      receiveShadow: true,
+      castShadow: false,
+      renderOrder: 2,
+      releaseIndexCpu: true,
+    });
+    roadMarkingsMesh = roadMarkingsTiled.fullMesh;
     disableRaycastIfReleased(roadMarkingsMesh);
-    freezeStaticMesh(roadMarkingsMesh);
-    cityRoot.add(roadMarkingsMesh);
+    cityRoot.add(roadMarkingsTiled.group);
   }
 
   // Phase 19: True 3D Sunken Road Craters + 5 Curated Crisis Sectors + Tactical Forces
@@ -2651,14 +2688,18 @@ async function initApp() {
   let _revealFrameCount = 0;
 
   const medianMat = createMedianMaterial();
+  let mediansTiled = null;
   let mediansMesh = null;
   if (mediansGeo) {
-    mediansMesh = new THREE.Mesh(mediansGeo, medianMat);
-    mediansMesh.name = "Manhattan_Medians";
-    mediansMesh.receiveShadow = true;
+    mediansTiled = createTiledGroundLayer("Manhattan_Medians", mediansGeo, medianMat, {
+      cellSize: 450,
+      receiveShadow: true,
+      castShadow: false,
+      releaseIndexCpu: true,
+    });
+    mediansMesh = mediansTiled.fullMesh;
     disableRaycastIfReleased(mediansMesh);
-    freezeStaticMesh(mediansMesh);
-    cityRoot.add(mediansMesh);
+    cityRoot.add(mediansTiled.group);
   }
 
   const plazaMat = createPlazaMaterial();
@@ -3966,7 +4007,8 @@ async function initApp() {
     }
     candidates.sort((a, b) => a.dist - b.dist);
     const keepSet = new Set();
-    for (let i = 0; i < Math.min(2, candidates.length); i++) {
+    const maxXrayChunks = isIntegratedGpu ? 1 : 2;
+    for (let i = 0; i < Math.min(maxXrayChunks, candidates.length); i++) {
       const m = candidates[i].m;
       keepSet.add(m);
       if (m.material !== tacticalBuildingMat) {
@@ -5605,17 +5647,20 @@ async function initApp() {
     elapsed: 0,
     isDriving: false,
     isOnFoot: false,
+    isTactical: false,
     lookDir: _skyLookDir,
   };
   const waterMaterials = [riverWaterMat, lakeWaterMat];
 
   function applySkyState(elapsed = simElapsed) {
+    const _camModeNow = camCtrl.getMode();
     skyOpts.weather = currentWeather;
     skyOpts.quality = currentQuality;
     skyOpts.cameraAltitude = camera.position.y;
     skyOpts.elapsed = elapsed;
     skyOpts.isDriving = isDriving();
     skyOpts.isOnFoot = isOnFoot();
+    skyOpts.isTactical = _camModeNow === "tactical" && !camCtrl.isTacticalAtlas();
     camera.getWorldDirection(_skyLookDir);
     skyOpts.lookDir = _skyLookDir;
     const envState = sky.updateTime(
@@ -5712,8 +5757,10 @@ async function initApp() {
     const maxSZ = sb ? sb.cz + effShadowHalf : Infinity;
 
     const warmingStreet = streetPsoWarmFrames > 0;
-    const isTacHigh = camCtrl.getMode() === "tactical" && camAGL > 125.0;
-    const showStreetGroup = detailsOn && !isTacHigh && (camAGL <= 220.0 || warmingStreet);
+    const isTacModeNow = camCtrl.getMode() === "tactical";
+    const isTacAtlasNow = isTacModeNow && camCtrl.isTacticalAtlas();
+    const isTacStreetHidden = isTacModeNow && camAGL > 55.0;
+    const showStreetGroup = detailsOn && !isTacStreetHidden && (camAGL <= 220.0 || warmingStreet);
     const wantStreetShadows = showStreetGroup && (camAGL <= 95.0 || warmingStreet);
     if (streetSystem && streetSystem.group) {
       if (streetSystem.group.visible !== showStreetGroup) {
@@ -5795,11 +5842,11 @@ async function initApp() {
       streetSystem.applyTieredCulling(camX, camZ, camAGL);
     }
 
-    // Hide rooftopSystem below 22m AGL (unseen behind building parapets) and above 360m AGL (sub-pixel aerial specks)
+    // Hide rooftopSystem in tactical close-up (saves 1.2M tris!), below 22m AGL, and above 360m AGL
     if (rooftopSystem) {
-      const showRoof = detailsOn && hEff >= 22.0 && camAGL <= 360.0;
+      const showRoof = detailsOn && !(isTacModeNow && !isTacAtlasNow) && hEff >= 22.0 && camAGL <= 360.0;
       if (rooftopSystem.group.visible !== showRoof) rooftopSystem.group.visible = showRoof;
-      const roofCast = showRoof && !isStreetBand;
+      const roofCast = showRoof && !isStreetBand && !isTacModeNow;
       if (roofCast !== lastRooftopShadowCast) {
         lastRooftopShadowCast = roofCast;
         for (let i = 0; i < rooftopShadowMeshes.length; i++) {
@@ -5821,21 +5868,84 @@ async function initApp() {
     // Keep perspective near/far tightly matched to camera altitude & driving camera mode!
     updateAdaptiveCameraClip(camAGL);
 
+    const isTacMode = camCtrl.getMode() === "tactical";
+    const isTacAtlas = isTacMode && camCtrl.isTacticalAtlas();
+    const tf = isTacMode ? camCtrl.getTacticalFocus() : null;
+    const cullX = isTacMode ? tf.x : camX;
+    const cullZ = isTacMode ? tf.z : camZ;
+
     // Altitude-adaptive aerial LOD: hide sub-pixel street details >220–300m AGL (-1.32M tris & -239k shadow tris at opening view!)
     // 100% restored automatically below 220m AGL for street, driving & on-foot play!
     const showFineStreetDetails = camAGL <= 220.0;
     const showAerialSidewalks = camAGL <= 300.0;
-    if (roadMarkingsMesh && roadMarkingsMesh.visible !== showFineStreetDetails) {
-      roadMarkingsMesh.visible = showFineStreetDetails;
+    const useFullGround = !isTacMode && camAGL > 120.0;
+    const groundDist = isTacMode
+      ? isTacAtlas
+        ? Math.max(620, tf.span * 1.85)
+        : Math.max(120, tf.span * 1.45)
+      : camAGL <= 45.0
+        ? 520.0
+        : 650.0;
+
+    landTiled.updateCulling(cullX, cullZ, groundDist, useFullGround);
+    parksTiled.updateCulling(cullX, cullZ, groundDist, useFullGround);
+    roadsTiled.updateCulling(cullX, cullZ, groundDist, useFullGround);
+    if (roadMarkingsTiled) {
+      roadMarkingsTiled.setLayerVisible(showFineStreetDetails);
+      roadMarkingsTiled.updateCulling(cullX, cullZ, groundDist, useFullGround);
     }
+    if (sidewalksTiled) {
+      sidewalksTiled.setLayerVisible(showAerialSidewalks);
+      sidewalksTiled.updateCulling(cullX, cullZ, groundDist, useFullGround);
+    }
+    if (mediansTiled) {
+      mediansTiled.setLayerVisible(showAerialSidewalks);
+      mediansTiled.updateCulling(cullX, cullZ, groundDist, useFullGround);
+    }
+
+    // Distance-cull off-sector HeroZone_* mega-batches and non-local island systems in tactical close-up
+    if (heroSystem && typeof heroSystem.setDistanceCull === "function") {
+      const heroMaxDist = isTacMode
+        ? isTacAtlas
+          ? 720
+          : Math.max(125, tf.span * 1.45)
+        : camAGL < 45.0
+          ? 2600
+          : Infinity;
+      heroSystem.setDistanceCull(cullX, cullZ, heroMaxDist);
+    }
+    const isTacClose = isTacMode && !isTacAtlas;
+    const isTacLandlocked =
+      isTacClose && Math.abs(tf.x) < 1200 && tf.z > -4200 && tf.z < 3400;
+    if (piersMesh) piersMesh.visible = !isTacLandlocked;
+    if (oceanPlane) oceanPlane.visible = !isTacLandlocked;
+    if (lakesMesh) lakesMesh.visible = !isTacClose || tf.z < -1500;
+    if (elevatedHighways && elevatedHighways.group) {
+      elevatedHighways.group.visible = isTacClose
+        ? Math.abs(tf.x) > 780 || tf.z < -4000 || tf.z > 2200
+        : true;
+    }
+    if (tunnelsSystem && tunnelsSystem.group) {
+      tunnelsSystem.group.visible = isTacClose
+        ? Math.abs(tf.x) > 700 || tf.z > 1800
+        : true;
+    }
+    if (bridgeSystem && bridgeSystem.group) {
+      bridgeSystem.group.visible = isTacClose
+        ? tf.z > 1300 || tf.x > 550 || tf.z < -5200
+        : true;
+    }
+    if (outerBoroughs && outerBoroughs.group) {
+      outerBoroughs.group.visible = isTacClose
+        ? Math.abs(tf.x) > 650 || tf.z > 1300 || tf.z < -5200
+        : true;
+    }
+    if (cloudSystem && cloudSystem.group) {
+      cloudSystem.group.visible = !isTacClose;
+    }
+
     if (elevGuardrailMesh && elevGuardrailMesh.visible !== showFineStreetDetails) {
       elevGuardrailMesh.visible = showFineStreetDetails;
-    }
-    if (sidewalksMesh && sidewalksMesh.visible !== showAerialSidewalks) {
-      sidewalksMesh.visible = showAerialSidewalks;
-    }
-    if (mediansMesh && mediansMesh.visible !== showAerialSidewalks) {
-      mediansMesh.visible = showAerialSidewalks;
     }
     for (let i = 0; i < elevShadowMeshes.length; i++) {
       if (elevShadowMeshes[i].castShadow !== showFineStreetDetails) {
@@ -5864,11 +5974,13 @@ async function initApp() {
     const minSZ = sb ? sb.cz - effShadowHalf : -Infinity;
     const maxSZ = sb ? sb.cz + effShadowHalf : Infinity;
 
-    const cullChunksByDist = isStreetLevel || hEff < 110.0;
+    const cullChunksByDist = isTacMode || isStreetLevel || hEff < 110.0;
     let maxChunkDistSq = Infinity;
     if (cullChunksByDist) {
       let maxDist;
-      if (isStreetLevel) {
+      if (isTacMode) {
+        maxDist = isTacAtlas ? Math.max(680, tf.span * 2.1) : Math.max(145, tf.span * 1.65);
+      } else if (isStreetLevel) {
         // Street level (camAGL < 45m): strictly <= 2,200m (1,450m @ <=25m -> 2,200m @ 45m)
         // Preserves full foreground/midground skyline & front-to-back Hi-Z renderOrder while dropping distant 10km chunks!
         const st = camAGL <= 25.0 ? 0.0 : (camAGL - 25.0) / 20.0;
@@ -5885,8 +5997,8 @@ async function initApp() {
       const b = m.userData.bboxXZ;
       if (!b) continue;
 
-      const dx = camX < b[0] ? b[0] - camX : camX > b[1] ? camX - b[1] : 0.0;
-      const dz = camZ < b[2] ? b[2] - camZ : camZ > b[3] ? camZ - b[3] : 0.0;
+      const dx = cullX < b[0] ? b[0] - cullX : cullX > b[1] ? cullX - b[1] : 0.0;
+      const dz = cullZ < b[2] ? b[2] - cullZ : cullZ > b[3] ? cullZ - b[3] : 0.0;
       const dSq = dx * dx + dz * dz;
 
       const shouldVis = !cullChunksByDist || dSq <= maxChunkDistSq;
@@ -5994,6 +6106,9 @@ async function initApp() {
     if (typeof postProcess.setAutoShedCinematic === "function") {
       postProcess.setAutoShedCinematic(false);
     }
+    if (typeof postProcess.setAutoBypassComposer === "function") {
+      postProcess.setAutoBypassComposer(Boolean(isIntegratedGpu && currentQuality === "high"));
+    }
     lowHeadroomSec = 0;
     highHeadroomSec = 0;
     currentMaxDpr = computeOptimalMaxDpr(
@@ -6002,6 +6117,12 @@ async function initApp() {
       window.devicePixelRatio,
       currentQuality
     );
+    if (isIntegratedGpu && currentQuality === "high") {
+      currentMaxDpr = Math.min(
+        currentMaxDpr,
+        Math.max(0.5, Math.floor(Math.sqrt(1_050_000 / Math.max(1, window.innerWidth * window.innerHeight)) * 1000) / 1000)
+      );
+    }
     postProcess.setQuality(currentQuality);
     framePacer.applyScaleToRenderer(
       renderer,
@@ -8136,6 +8257,9 @@ async function initApp() {
       ecoMode: Boolean(framePacer.isEcoMode?.()),
       ecoTargetFps: framePacer.getEcoTargetFps?.() || 0,
       autoShedCinematic: Boolean(postProcess.isAutoShedCinematic?.()),
+      autoBypassComposer: Boolean(postProcess.isAutoBypassComposer?.()),
+      isIntegratedGpu,
+      gpuRenderer: gpuRendererStr,
       bgPausedCount,
       audioSuspended: Boolean(drivingAudio.getAudioMemoryStats?.().suspended),
     }),
@@ -8333,6 +8457,9 @@ async function initApp() {
     } finally {
       if (sidewalksGeo) {
         releaseGeometryCpuArrays(sidewalksGeo);
+      }
+      if (sidewalksTiled) {
+        sidewalksTiled.releaseIndexCpu();
       }
     }
 
@@ -8765,17 +8892,19 @@ async function initApp() {
     // Dynamic Shadow-Frustum Culling + Altitude-Adaptive Street-Level Building Chunk Culling!
     updateShadowCulling();
 
-    cloudSystem.update(
-      elapsed,
-      envState.sunDir,
-      envState.sunColor,
-      envState.skyTop,
-      envState.skyHorizon,
-      nightFactor,
-      envState.cloudCover,
-      envState.skyMid,
-      envState.warmHorizon
-    );
+    if (cloudSystem && (!cloudSystem.group || cloudSystem.group.visible)) {
+      cloudSystem.update(
+        elapsed,
+        envState.sunDir,
+        envState.sunColor,
+        envState.skyTop,
+        envState.skyHorizon,
+        nightFactor,
+        envState.cloudCover,
+        envState.skyMid,
+        envState.warmHorizon
+      );
+    }
 
     updateAccentLights(nightFactor, elapsed);
 
@@ -8784,10 +8913,10 @@ async function initApp() {
     if (buildingMat.userData?.uniforms?.uTime) buildingMat.userData.uniforms.uTime.value = elapsed;
 
     heroSystem.update(elapsed, nightFactor);
-    bridgeSystem.update(nightFactor);
-    outerBoroughs.update(nightFactor);
-    if (elevatedHighways) elevatedHighways.update(nightFactor, elapsed);
-    if (tunnelsSystem) tunnelsSystem.update(nightFactor, elapsed);
+    if (bridgeSystem.group.visible) bridgeSystem.update(nightFactor);
+    if (outerBoroughs.group.visible) outerBoroughs.update(nightFactor);
+    if (elevatedHighways && elevatedHighways.group.visible) elevatedHighways.update(nightFactor, elapsed);
+    if (tunnelsSystem && tunnelsSystem.group.visible) tunnelsSystem.update(nightFactor, elapsed);
     crisisSectors.update(dt, elapsed, nightFactor, camera.position);
     if (zombieHorde && tacticalUnits && !(tacticalPaused && camCtrl.getMode() === "tactical")) {
       zombieHorde.update(
@@ -8810,13 +8939,31 @@ async function initApp() {
         zombieHorde
       );
     }
+    const _tacActiveLoop = camCtrl.getMode() === "tactical";
+    const _tacAtlasLoop = _tacActiveLoop && camCtrl.isTacticalAtlas();
+    const _tacFocusLoop = _tacActiveLoop ? camCtrl.getTacticalFocus() : null;
     if (natureSystem) {
-      natureSystem.update(dt, nightFactor, elapsed, camera.position);
+      natureSystem.update(
+        dt,
+        nightFactor,
+        elapsed,
+        camera.position,
+        _tacFocusLoop,
+        _tacActiveLoop ? (_tacAtlasLoop ? 680 : Math.max(145, _tacFocusLoop.span * 1.65)) : Infinity
+      );
       if (pursuitUnitsRef) sweepPursuitCruiserDestructions("combat");
     }
     stepWreckTrailVfx(dt);
     if (pedSystem) pedSystem.update(dt, elapsed, envState?.wetness ?? 0, camera.position);
-    if (rooftopSystem) rooftopSystem.update(elapsed, nightFactor, camera.position);
+    if (rooftopSystem && rooftopSystem.group.visible) {
+      rooftopSystem.update(
+        elapsed,
+        nightFactor,
+        camera.position,
+        _tacFocusLoop,
+        _tacActiveLoop ? 750 : Infinity
+      );
+    }
     if (streetSystem && streetSystem.group.visible) {
       streetSystem.update(
         elapsed,
@@ -8913,7 +9060,9 @@ async function initApp() {
       drivingNow !== lastRadarDriving ||
       onFootNow !== lastRadarOnFoot ||
       radarWantedStars !== lastRadarWantedStars;
-    if (radarUrgent || radarAccumSec >= RADAR_UPDATE_INTERVAL_SEC) {
+    const effRadarInterval =
+      _tacActiveLoop && !drivingNow && !onFootNow ? 0.25 : RADAR_UPDATE_INTERVAL_SEC;
+    if (radarUrgent || radarAccumSec >= effRadarInterval) {
       if (natureSystem && typeof natureSystem.getNearbyVehicles === "function") {
         natureSystem.getNearbyVehicles(radarX, radarZ, 650, _nearbyVehBuf);
       } else {
@@ -9082,9 +9231,11 @@ async function initApp() {
       const syncModeNow = framePacer.getSyncMode();
       const targetFpsNow = framePacer.getTargetFps();
 
-      // Auto-headroom thermal/contention governor: sheds heavy SSAO/God-Rays quickly when sustained <52 FPS or >14.5ms
+      // Auto-headroom thermal/contention governor:
+      // - "ultra": sheds heavy SSAO/God-Rays quickly when sustained <52 FPS or >14.5ms
+      // - "high" (discrete GPUs): auto-bypasses 13-pass EffectComposer to direct AgX when sustained <50 FPS
+      const pStats = framePacer.getStats();
       if (currentQuality === "ultra" && !postProcess.isEcoMode?.() && typeof postProcess.setAutoShedCinematic === "function") {
-        const pStats = framePacer.getStats();
         const shedding = Boolean(postProcess.isAutoShedCinematic?.());
         if (!shedding && (displayFps < 52 || pStats.emaWorkMs > 14.5)) {
           lowHeadroomSec += uiTimer;
@@ -9098,6 +9249,31 @@ async function initApp() {
           lowHeadroomSec = 0;
           if (highHeadroomSec >= 5.0) {
             postProcess.setAutoShedCinematic(false);
+            highHeadroomSec = 0;
+          }
+        } else {
+          lowHeadroomSec = Math.max(0, lowHeadroomSec - uiTimer * 0.5);
+          highHeadroomSec = Math.max(0, highHeadroomSec - uiTimer * 0.5);
+        }
+      } else if (
+        currentQuality === "high" &&
+        !isIntegratedGpu &&
+        !postProcess.isEcoMode?.() &&
+        typeof postProcess.setAutoBypassComposer === "function"
+      ) {
+        const bypassing = Boolean(postProcess.isAutoBypassComposer?.());
+        if (!bypassing && displayFps > 0 && displayFps < 50) {
+          lowHeadroomSec += uiTimer;
+          highHeadroomSec = 0;
+          if (lowHeadroomSec >= 1.2) {
+            postProcess.setAutoBypassComposer(true);
+            lowHeadroomSec = 0;
+          }
+        } else if (bypassing && displayFps >= 59 && pStats.emaWorkMs < 8.0) {
+          highHeadroomSec += uiTimer;
+          lowHeadroomSec = 0;
+          if (highHeadroomSec >= 6.0) {
+            postProcess.setAutoBypassComposer(false);
             highHeadroomSec = 0;
           }
         } else {

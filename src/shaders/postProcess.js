@@ -1068,6 +1068,19 @@ export function createPostProcessPipeline(renderer, scene, camera) {
     return autoShedCinematic;
   }
 
+  let autoBypassComposer = false;
+
+  function setAutoBypassComposer(enabled) {
+    const next = Boolean(enabled);
+    if (next === autoBypassComposer) return autoBypassComposer;
+    autoBypassComposer = next;
+    return autoBypassComposer;
+  }
+
+  function isAutoBypassComposer() {
+    return autoBypassComposer;
+  }
+
   let lastCssW = initW;
   let lastCssH = initH;
   let lastDpr = initDpr;
@@ -1129,11 +1142,12 @@ export function createPostProcessPipeline(renderer, scene, camera) {
       bloomMips: bloomPass.nMips,
       ecoMode,
       autoShedCinematic,
+      autoBypassComposer,
     };
   }
 
   function render(dt, state = null) {
-    if (quality === "perf") {
+    if (quality === "perf" || (autoBypassComposer && quality !== "ultra")) {
       renderer.setRenderTarget(null);
       renderer.render(scene, camera);
       return;
@@ -1185,6 +1199,8 @@ export function createPostProcessPipeline(renderer, scene, camera) {
     isEcoMode,
     setAutoShedCinematic,
     isAutoShedCinematic,
+    setAutoBypassComposer,
+    isAutoBypassComposer,
     getMetrics,
     composer,
     cinematicPass,
