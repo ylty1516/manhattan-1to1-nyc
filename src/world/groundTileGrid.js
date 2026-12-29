@@ -17,7 +17,9 @@ export function createTiledGroundLayer(name, geo, mat, options = {}) {
   const receiveShadow = options.receiveShadow !== undefined ? Boolean(options.receiveShadow) : true;
   const castShadow = options.castShadow !== undefined ? Boolean(options.castShadow) : false;
   const renderOrder = Number.isFinite(options.renderOrder) ? options.renderOrder : 0;
-  const shouldAutoReleaseIndex = options.releaseIndexCpu !== undefined ? Boolean(options.releaseIndexCpu) : true;
+  const allowRaycast = Boolean(options.allowRaycast);
+  const shouldAutoReleaseIndex =
+    options.releaseIndexCpu !== undefined ? Boolean(options.releaseIndexCpu) : !allowRaycast;
 
   const group = new THREE.Group();
   group.name = `${name}_TiledGroup`;
@@ -29,7 +31,7 @@ export function createTiledGroundLayer(name, geo, mat, options = {}) {
   fullMesh.receiveShadow = receiveShadow;
   fullMesh.castShadow = castShadow;
   fullMesh.renderOrder = renderOrder;
-  fullMesh.raycast = () => {};
+  if (!allowRaycast) fullMesh.raycast = () => {};
   fullMesh.matrixAutoUpdate = false;
   fullMesh.updateMatrix();
   group.add(fullMesh);
@@ -210,7 +212,7 @@ export function createTiledGroundLayer(name, geo, mat, options = {}) {
       cellMesh.castShadow = castShadow;
       cellMesh.renderOrder = renderOrder;
       cellMesh.frustumCulled = true;
-      cellMesh.raycast = () => {};
+      if (!allowRaycast) cellMesh.raycast = () => {};
       cellMesh.matrixAutoUpdate = false;
       cellMesh.updateMatrix();
       cellMesh.visible = false;
@@ -282,11 +284,20 @@ export function createTiledGroundLayer(name, geo, mat, options = {}) {
     };
   }
 
+  function setCastShadow(enabled) {
+    const cast = Boolean(enabled);
+    if (fullMesh.castShadow !== cast) fullMesh.castShadow = cast;
+    for (let i = 0; i < cellMeshes.length; i++) {
+      if (cellMeshes[i].castShadow !== cast) cellMeshes[i].castShadow = cast;
+    }
+  }
+
   return {
     group,
     fullMesh,
     cellMeshes,
     setLayerVisible,
+    setCastShadow,
     updateCulling,
     releaseIndexCpu: () => {
       // Only free CPU index buffer once WebGL has actually uploaded it (avoid null array upload crash!)

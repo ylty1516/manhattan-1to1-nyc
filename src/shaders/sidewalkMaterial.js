@@ -50,6 +50,7 @@ function createSidewalkUniforms() {
     uMistDensity: { value: 0.06 },
     uShadowFadeCenter: { value: new THREE.Vector2(0.0, 0.0) },
     uShadowFadeRadius: { value: 1250.0 },
+    uStreetDetailScale: { value: 1.0 },
     uCarLightPos: { value: new THREE.Vector3(0.0, -1000.0, 0.0) },
     uCarLightDir: { value: new THREE.Vector3(0.0, 0.0, -1.0) },
     uCarLightOn: { value: 0.0 },
@@ -80,6 +81,7 @@ export function createSidewalkMaterial() {
     shader.uniforms.uMistDensity = uniforms.uMistDensity;
     shader.uniforms.uShadowFadeCenter = uniforms.uShadowFadeCenter;
     shader.uniforms.uShadowFadeRadius = uniforms.uShadowFadeRadius;
+    shader.uniforms.uStreetDetailScale = uniforms.uStreetDetailScale;
     shader.uniforms.uCarLightPos = uniforms.uCarLightPos;
     shader.uniforms.uCarLightDir = uniforms.uCarLightDir;
     shader.uniforms.uCarLightOn = uniforms.uCarLightOn;
@@ -115,6 +117,7 @@ export function createSidewalkMaterial() {
         uniform float uMistDensity;
         uniform vec2 uShadowFadeCenter;
         uniform float uShadowFadeRadius;
+        uniform float uStreetDetailScale;
         uniform vec3 uCarLightPos;
         uniform vec3 uCarLightDir;
         uniform float uCarLightOn;
@@ -500,7 +503,7 @@ export function createSidewalkMaterial() {
                 localBump += vec2(grooveGradX, grooveGradY) * bumpStrength;
 
                 // Hairline weathered concrete slab stress cracks on ~16% of slabs (< 85m)
-                if (camDist < 85.0 && flagRand > 0.16 && flagRand < 0.32) {
+                if (camDist < 85.0 * uStreetDetailScale && flagRand > 0.16 && flagRand < 0.32) {
                   float crackVis = (1.0 - smoothstep(42.0, 82.0, camDist))
                                  * (1.0 - smoothstep(0.08, 0.32, slabAnisoFw));
                   float diag = (fract(flagRand * 23.1) > 0.5)
@@ -513,7 +516,7 @@ export function createSidewalkMaterial() {
                 }
 
                 // NYC Sidewalk Hardware (< 115m, core Manhattan): Subway Vent Grates + Cellar/Utility Plates!
-                if (camDist < 115.0 && vWorldPos.z > -4800.0 && vWorldPos.z < 5200.0 && zoneEdgeFade > 0.65) {
+                if (camDist < 115.0 * uStreetDetailScale && vWorldPos.z > -4800.0 && vWorldPos.z < 5200.0 && zoneEdgeFade > 0.65) {
                   float hwVis = (1.0 - smoothstep(52.0, 112.0, camDist))
                               * (1.0 - smoothstep(0.10, 0.42, zoneMeterAnisoFw));
                   if (hwVis > 0.005) {
@@ -587,7 +590,7 @@ export function createSidewalkMaterial() {
               }
 
               // Fine broom-finished concrete sand aggregate & medium concrete stipple (silky smooth noise, grazing-crisp!)
-              if (camDist < 190.0) {
+              if (camDist < 190.0 * uStreetDetailScale) {
                 float medGrainVis = (1.0 - smoothstep(95.0, 185.0, camDist))
                                   * (1.0 - smoothstep(0.18, 0.58, swAnisoWorldFw * 2.2));
                 if (medGrainVis > 0.005) {
@@ -651,7 +654,7 @@ export function createSidewalkMaterial() {
           float curbBumpH = 0.0;
           float curbBumpV = 0.0;
 
-          if (camDist < 240.0) {
+          if (camDist < 240.0 * uStreetDetailScale) {
             float curbVis = (1.0 - smoothstep(140.0, 235.0, camDist))
                           * (1.0 - smoothstep(0.20, 0.60, curbFwX));
             if (curbVis > 0.005) {
@@ -812,7 +815,7 @@ export function createSidewalkMaterial() {
       .replace(
         "#include <lights_fragment_end>",
         `#include <lights_fragment_end>
-        if (uNightFactor < 0.98 && uCloudCover > 0.02) {
+        if (uStreetDetailScale > 0.01 && uNightFactor < 0.98 && uCloudCover > 0.02) {
           float swCld = swEvalCloudShadow(vWorldPos.xz, uTime, uCloudCover, uNightFactor);
           reflectedLight.directDiffuse *= swCld;
           reflectedLight.directSpecular *= mix(1.0, swCld, 0.85);

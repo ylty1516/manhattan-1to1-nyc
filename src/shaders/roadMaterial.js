@@ -76,6 +76,7 @@ function createRoadUniforms() {
     uMistDensity: { value: 0.06 },
     uShadowFadeCenter: { value: new THREE.Vector2(0.0, 0.0) },
     uShadowFadeRadius: { value: 1250.0 },
+    uStreetDetailScale: { value: 1.0 },
     uCarLightPos: { value: new THREE.Vector3(0.0, -1000.0, 0.0) },
     uCarLightDir: { value: new THREE.Vector3(0.0, 0.0, -1.0) },
     uCarLightOn: { value: 0.0 },
@@ -129,6 +130,7 @@ export function createRoadMaterial() {
     shader.uniforms.uMistDensity = uniforms.uMistDensity;
     shader.uniforms.uShadowFadeCenter = uniforms.uShadowFadeCenter;
     shader.uniforms.uShadowFadeRadius = uniforms.uShadowFadeRadius;
+    shader.uniforms.uStreetDetailScale = uniforms.uStreetDetailScale;
     shader.uniforms.uCarLightPos = uniforms.uCarLightPos;
     shader.uniforms.uCarLightDir = uniforms.uCarLightDir;
     shader.uniforms.uCarLightOn = uniforms.uCarLightOn;
@@ -169,6 +171,7 @@ export function createRoadMaterial() {
         uniform float uMistDensity;
         uniform vec2 uShadowFadeCenter;
         uniform float uShadowFadeRadius;
+        uniform float uStreetDetailScale;
         uniform vec3 uCarLightPos;
         uniform vec3 uCarLightDir;
         uniform float uCarLightOn;
@@ -553,7 +556,7 @@ export function createRoadMaterial() {
         float cobbleCrownMask = 0.0;
         vec2 worldBumpXZ = vec2(0.0);
 
-        if (roadCamDist < 170.0) {
+        if (roadCamDist < 170.0 * uStreetDetailScale) {
           float vis1 = (1.0 - smoothstep(95.0, 165.0, roadCamDist))
                      * (1.0 - smoothstep(0.20, 0.62, anisoFwWorld * 1.176));
           if (vis1 > 0.005) {
@@ -828,7 +831,7 @@ export function createRoadMaterial() {
           }
 
           // Cast-iron Con Ed / DEP circular NYC manhole covers inside intersections (< 110m strict gate!)
-          if (roadCamDist < 110.0 && !isParkDrive) {
+          if (roadCamDist < 110.0 * uStreetDetailScale && !isParkDrive) {
             float mhVis = (1.0 - smoothstep(70.0, 108.0, roadCamDist))
                         * (1.0 - smoothstep(0.10, 0.42, anisoFwWorld))
                         * smoothstep(0.45, 1.60, distFromEnd);
@@ -1299,7 +1302,7 @@ export function createRoadMaterial() {
       .replace(
         "#include <lights_fragment_end>",
         `#include <lights_fragment_end>
-        if (uNightFactor < 0.98 && uCloudCover > 0.02) {
+        if (uStreetDetailScale > 0.01 && uNightFactor < 0.98 && uCloudCover > 0.02) {
           float roadCld = roadEvalCloudShadow(vWorldPos.xz, uTime, uCloudCover, uNightFactor);
           reflectedLight.directDiffuse *= roadCld;
           reflectedLight.directSpecular *= mix(1.0, roadCld, 0.85);
@@ -1385,6 +1388,7 @@ export function createRoadMarkingsMaterial() {
     shader.uniforms.uMistDensity = uniforms.uMistDensity;
     shader.uniforms.uShadowFadeCenter = uniforms.uShadowFadeCenter;
     shader.uniforms.uShadowFadeRadius = uniforms.uShadowFadeRadius;
+    shader.uniforms.uStreetDetailScale = uniforms.uStreetDetailScale;
     shader.uniforms.uCarLightPos = uniforms.uCarLightPos;
     shader.uniforms.uCarLightDir = uniforms.uCarLightDir;
     shader.uniforms.uCarLightOn = uniforms.uCarLightOn;
@@ -1425,6 +1429,7 @@ export function createRoadMarkingsMaterial() {
         uniform float uMistDensity;
         uniform vec2 uShadowFadeCenter;
         uniform float uShadowFadeRadius;
+        uniform float uStreetDetailScale;
         uniform vec3 uCarLightPos;
         uniform vec3 uCarLightDir;
         uniform float uCarLightOn;
@@ -2065,7 +2070,7 @@ export function createRoadMarkingsMaterial() {
       .replace(
         "#include <lights_fragment_end>",
         `#include <lights_fragment_end>
-        if (uNightFactor < 0.98 && uCloudCover > 0.02) {
+        if (uStreetDetailScale > 0.01 && uNightFactor < 0.98 && uCloudCover > 0.02) {
           float mkCld = mkEvalCloudShadow(vWorldPos.xz, uTime, uCloudCover, uNightFactor);
           reflectedLight.directDiffuse *= mkCld;
           reflectedLight.directSpecular *= mix(1.0, mkCld, 0.85);

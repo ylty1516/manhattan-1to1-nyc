@@ -38,7 +38,7 @@ export const CleanFXAACASShader = {
   uniforms: {
     tDiffuse: { value: null },
     resolution: { value: new THREE.Vector2(1 / 1440, 1 / 900) },
-    uSharpness: { value: 0.44 },
+    uSharpness: { value: 0.68 },
   },
   vertexShader: /* glsl */ `
     varying vec2 vUv;
@@ -121,7 +121,7 @@ export const CleanFXAACASShader = {
       float rcpMaxL = 1.0 / max(crossMax, 1e-4);
       float ampL = sqrt(clamp(min(crossMin, 1.0 - crossMax) * rcpMaxL, 0.0, 1.0));
       float peak = -1.0 / mix(8.0, 5.0, clamp(uSharpness, 0.0, 1.0));
-      float casW = ampL * peak * mix(1.0, 0.65, applyAA);
+      float casW = ampL * peak * mix(1.0, 0.74, applyAA);
       float rcpWeight = 1.0 / max(1.0 + 4.0 * casW, 0.15);
 
       vec3 casRaw = (baseAA + (rgbN + rgbS + rgbW + rgbE) * casW) * rcpWeight;
@@ -1013,11 +1013,13 @@ export function createPostProcessPipeline(renderer, scene, camera) {
       bloomPass.enabled = true;
       outputPass.enabled = true;
       fxaaPass.enabled = true;
+      fxaaPass.uniforms.uSharpness.value = 0.62;
     } else if (quality === "high") {
       cinematicPass.enabled = false;
-      bloomPass.enabled = true;
+      bloomPass.enabled = !autoFastCrisp;
       outputPass.enabled = true;
       fxaaPass.enabled = true;
+      fxaaPass.uniforms.uSharpness.value = autoFastCrisp ? 0.72 : 0.66;
     } else {
       cinematicPass.enabled = false;
       bloomPass.enabled = false;
@@ -1068,7 +1070,54 @@ export function createPostProcessPipeline(renderer, scene, camera) {
     return autoShedCinematic;
   }
 
+  let autoFastCrisp = false;
   let autoBypassComposer = false;
+  let fastCrispTarget = null;
+
+  function ensureFastCrispTarget(w, h) {
+    const tw = Math.max(1, Math.floor(w));
+    const th = Math.max(1, Math.floor(h));
+    if (!fastCrispTarget) {
+      fastCrispTarget = new THREE.WebGLRenderTarget(tw, th, {
+        type: THREE.UnsignedByteType,
+        format: THREE.RGBAFormat,
+        colorSpace: THREE.SRGBColorSpace,
+        minFilter: THREE.LinearFilter,
+        magFilter: THREE.LinearFilter,
+        depthBuffer: true,
+        stencilBuffer: false,
+        samples: 0,
+      });
+      fastCrispTarget.texture.name = "NYCPostProcess.fastCrispRGBA8";
+      // Three.js r172 WebGLPrograms/WebGLTextures: isXRRenderTarget=true applies inline AgX + sRGB
+      // with raw gl.RGBA8 storage (forceLinearTransfer=true) -> 0 extra shader compiles, 0 OutputPass,
+      // 50% color bandwidth, and full hardware DEPTH_COMPONENT24 Early-Z/Hi-Z!
+      fastCrispTarget.isXRRenderTarget = true;
+    } else if (fastCrispTarget.width !== tw || fastCrispTarget.height !== th) {
+      renderer.setRenderTarget(null);
+      fastCrispTarget.setSize(tw, th);
+    }
+    return fastCrispTarget;
+  }
+
+  function setAutoFastCrisp(enabled) {
+    const next = Boolean(enabled);
+    if (next === autoFastCrisp) return autoFastCrisp;
+    autoFastCrisp = next;
+    applyQualityFlags();
+    return autoFastCrisp;
+  }
+
+  function isAutoFastCrisp() {
+    return autoFastCrisp;
+  }
+
+  function setSharpness(val) {
+    if (!Number.isFinite(val)) return fxaaPass.uniforms.uSharpness.value;
+    const clamped = Math.max(0.0, Math.min(1.0, val));
+    fxaaPass.uniforms.uSharpness.value = clamped;
+    return clamped;
+  }
 
   function setAutoBypassComposer(enabled) {
     const next = Boolean(enabled);
@@ -1116,9 +1165,13 @@ export function createPostProcessPipeline(renderer, scene, camera) {
     composer._height = safeH;
     composer.setPixelRatio(dpr);
 
-    // Ensure half-res SSAO, Bloom & FXAA resolution match exact integer framebuffer dimensions
+    // Ensure half-res SSAO, Bloom, FXAA & optional RGBA8 fastCrispTarget match exact integer dimensions
     cinematicPass.setSize(pxW, pxH);
     fxaaPass.uniforms.resolution.value.set(1.0 / pxW, 1.0 / pxH);
+    if (fastCrispTarget && (fastCrispTarget.width !== pxW || fastCrispTarget.height !== pxH)) {
+      renderer.setRenderTarget(null);
+      fastCrispTarget.setSize(pxW, pxH);
+    }
   }
 
   function resize(w, h, dprOverride = undefined) {
@@ -1142,7 +1195,10 @@ export function createPostProcessPipeline(renderer, scene, camera) {
       bloomMips: bloomPass.nMips,
       ecoMode,
       autoShedCinematic,
+      autoFastCrisp,
+      fastCrispMode: Boolean(autoFastCrisp && quality === "high" && !ecoMode),
       autoBypassComposer,
+      sharpness: fxaaPass.uniforms.uSharpness.value,
     };
   }
 
@@ -1150,6 +1206,19 @@ export function createPostProcessPipeline(renderer, scene, camera) {
     if (quality === "perf" || (autoBypassComposer && quality !== "ultra")) {
       renderer.setRenderTarget(null);
       renderer.render(scene, camera);
+      return;
+    }
+
+    if (autoFastCrisp && quality === "high" && !ecoMode) {
+      const rt = ensureFastCrispTarget(lastPxW, lastPxH);
+      renderer.setRenderTarget(rt);
+      renderer.clear();
+      renderer.render(scene, camera);
+      fxaaPass.uniforms.resolution.value.set(1.0 / lastPxW, 1.0 / lastPxH);
+      const prevRts = fxaaPass.renderToScreen;
+      fxaaPass.renderToScreen = true;
+      fxaaPass.render(renderer, null, rt, dt, false);
+      fxaaPass.renderToScreen = prevRts;
       return;
     }
 
@@ -1178,6 +1247,10 @@ export function createPostProcessPipeline(renderer, scene, camera) {
   }
 
   function dispose() {
+    if (fastCrispTarget) {
+      fastCrispTarget.dispose();
+      fastCrispTarget = null;
+    }
     cinematicPass.dispose();
     bloomPass.dispose();
     outputPass.dispose();
@@ -1199,6 +1272,9 @@ export function createPostProcessPipeline(renderer, scene, camera) {
     isEcoMode,
     setAutoShedCinematic,
     isAutoShedCinematic,
+    setAutoFastCrisp,
+    isAutoFastCrisp,
+    setSharpness,
     setAutoBypassComposer,
     isAutoBypassComposer,
     getMetrics,

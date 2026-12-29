@@ -1011,6 +1011,24 @@ function buildLayer7Roof(albedoDst, normDst, bufs) {
 // Singleton Builder & Disposer
 // ============================================================================
 
+let configuredMaxAnisotropy = 16;
+
+export function setArchitecturalTextureMaxAnisotropy(maxAniso) {
+  const clamped = Math.max(1, Math.min(16, Math.round(Number(maxAniso) || 16)));
+  configuredMaxAnisotropy = clamped;
+  if (cachedBundle) {
+    if (cachedBundle.albedoRoughArray) {
+      cachedBundle.albedoRoughArray.anisotropy = clamped;
+      cachedBundle.albedoRoughArray.needsUpdate = true;
+    }
+    if (cachedBundle.normalAoArray) {
+      cachedBundle.normalAoArray.anisotropy = clamped;
+      cachedBundle.normalAoArray.needsUpdate = true;
+    }
+  }
+  return configuredMaxAnisotropy;
+}
+
 function configureArrayTexture(tex) {
   tex.format = THREE.RGBAFormat;
   tex.type = THREE.UnsignedByteType;
@@ -1020,7 +1038,7 @@ function configureArrayTexture(tex) {
   tex.generateMipmaps = true;
   tex.minFilter = THREE.LinearMipmapLinearFilter;
   tex.magFilter = THREE.LinearFilter;
-  tex.anisotropy = 16;
+  tex.anisotropy = configuredMaxAnisotropy;
   tex.needsUpdate = true;
   return tex;
 }

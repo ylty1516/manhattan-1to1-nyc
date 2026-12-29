@@ -15,7 +15,7 @@
  * Pure ES module with zero DOM/Three.js dependencies and zero per-frame JS allocations.
  */
 
-export const DEFAULT_SCALE_STEPS = Object.freeze([1.0, 0.94, 0.88, 0.85, 0.78]);
+export const DEFAULT_SCALE_STEPS = Object.freeze([1.0, 0.94, 0.88, 0.85]);
 const MAX_SUSTAINED_CAP_MS = 120.0;
 const RING_CAPACITY = 512;
 const INTERVAL_RING_CAPACITY = 240;
@@ -23,10 +23,10 @@ const TICK_WINDOW = 15;
 const VALID_SYNC_MODES = Object.freeze(["harmonic", "lock60", "unlocked"]);
 
 export const PIXEL_BUDGETS = Object.freeze({
-  ultra: 1_380_000,
-  high: 1_100_000,
-  balanced: 960_000,
-  perf: 850_000,
+  ultra: 1_550_000,
+  high: 1_320_000,
+  balanced: 1_050_000,
+  perf: 900_000,
 });
 
 const HARD_MAX_DPR = 1.5;

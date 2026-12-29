@@ -551,7 +551,8 @@ function makeBillboardBoxGeo(w, h, d, panelIdx) {
  * boundsRadius for dynamic shadow culling, and extensible via optional `extraBuilders`!)
  * Returns { group, update(time, nightFactor), ctx, nightEmissives }
  */
-export function buildHeroLandmarks(sampleTerrain, extraBuilders = []) {
+export function buildHeroLandmarks(sampleTerrain, extraBuilders = [], options = {}) {
+  const maxAnisoCap = Math.max(1, Math.min(16, Math.round(Number(options?.maxAnisotropy) || 8)));
   const group = new THREE.Group();
   group.name = "HeroLandmarks";
 
@@ -6219,10 +6220,11 @@ export function buildHeroLandmarks(sampleTerrain, extraBuilders = []) {
   // while preserving 100% of custom imperfect-glass / weathered-stone / patina-metal shaders,
   // procedural facade maps (via WebGL2 sampler2DArray), night emissive curves, shadows, and exact
   // per-triangle click-inspector raycasting across all 89 Hero Landmarks!
-  const megaBatch = megaBatchHeroLandmarksByZone(group, nightEmissives);
+  const megaBatch = megaBatchHeroLandmarksByZone(group, nightEmissives, maxAnisoCap);
   const { landmarks, heroBounds, getLandmarkAt, updateMegaNight } = megaBatch;
 
   // Precompute world-space XZ bounds on HeroZone_* mega-batch meshes for zero-GC tactical distance culling
+  const heroStreetDetailsObj = group.getObjectByName("Hero_Landmark_Street_Details");
   const heroZoneCullEntries = [];
   group.updateMatrixWorld(true);
   const _hzBox = new THREE.Box3();
@@ -6241,7 +6243,11 @@ export function buildHeroLandmarks(sampleTerrain, extraBuilders = []) {
     });
   });
 
-  function setDistanceCull(refX, refZ, maxDist = Infinity) {
+  function setDistanceCull(refX, refZ, maxDist = Infinity, hideStreetDetails = false) {
+    if (heroStreetDetailsObj) {
+      const showDetails = !hideStreetDetails;
+      if (heroStreetDetailsObj.visible !== showDetails) heroStreetDetailsObj.visible = showDetails;
+    }
     const cull = Number.isFinite(maxDist) && Number.isFinite(refX) && Number.isFinite(refZ);
     const maxDistSq = cull ? maxDist * maxDist : Infinity;
     for (let i = 0; i < heroZoneCullEntries.length; i++) {
@@ -6289,7 +6295,8 @@ export function buildHeroLandmarks(sampleTerrain, extraBuilders = []) {
 const HERO_MEGA_ZONE_DEFS = [
   { name: "HeroZone_0a_FiDi_CivicBridge", minZ: 2200, maxZ: 3650 },
   { name: "HeroZone_0b_FiDi_WTC_Liberty", minZ: 3650, maxZ: Infinity },
-  { name: "HeroZone_1_Downtown_Chelsea", minZ: -150, maxZ: 2200 },
+  { name: "HeroZone_1a_Chelsea_Flatiron", minZ: -150, maxZ: 950 },
+  { name: "HeroZone_1b_SoHo_Village", minZ: 950, maxZ: 2200 },
   { name: "HeroZone_2a_MidtownWest_HudsonYards", minZ: -850, maxZ: -150 },
   { name: "HeroZone_2b_MidtownCenter_Bryant", minZ: -850, maxZ: -150 },
   { name: "HeroZone_2c_MidtownEast_GrandCentral", minZ: -850, maxZ: -150 },
@@ -6300,14 +6307,15 @@ const HERO_MEGA_ZONE_DEFS = [
 function getHeroMegaZoneIndex(z, x = 0) {
   if (z >= 3650) return 1;
   if (z >= 2200) return 0;
+  if (z >= 950) return 3;
   if (z >= -150) return 2;
   if (z >= -850) {
-    if (x < -450) return 3;
-    if (x > 550) return 5;
-    return 4;
+    if (x < -450) return 4;
+    if (x > 550) return 6;
+    return 5;
   }
-  if (z >= -1850) return 6;
-  return 7;
+  if (z >= -1850) return 7;
+  return 8;
 }
 
 const MEGA_COMMON_FRAG_HELPERS = /* glsl */ `
@@ -7044,7 +7052,7 @@ function computeLandmarkBldgSeed(posX, posZ) {
   return (s - Math.floor(s)) * 255.0;
 }
 
-function megaBatchHeroLandmarksByZone(rootGroup, nightEmissives) {
+function megaBatchHeroLandmarksByZone(rootGroup, nightEmissives, maxAnisoCap = 8) {
   rootGroup.updateMatrixWorld(true);
 
   const nightByMat = new Map();
@@ -7213,14 +7221,23 @@ function megaBatchHeroLandmarksByZone(rootGroup, nightEmissives) {
   for (let i = 0; i < origChildren.length; i++) {
     const ch = origChildren[i];
     if (ch === streetDetailsGroup) continue;
-    const bc = ch.userData?.boundsCenter || ch.position;
-    const zi = getHeroMegaZoneIndex(bc.z, bc.x);
+    tmpBox.setFromObject(ch);
+    let bCx, bCz;
+    if (!tmpBox.isEmpty()) {
+      bCx = 0.5 * (tmpBox.min.x + tmpBox.max.x);
+      bCz = 0.5 * (tmpBox.min.z + tmpBox.max.z);
+    } else {
+      const bc = ch.userData?.boundsCenter || ch.position;
+      bCx = bc.x;
+      bCz = bc.z;
+    }
+    const zi = getHeroMegaZoneIndex(bCz, bCx);
     const zb = zoneBuckets[zi];
     const proxy = proxyByGroup.get(ch);
     const bldgSeed = computeLandmarkBldgSeed(ch.position.x, ch.position.z);
 
-    zb.sumX += bc.x;
-    zb.sumZ += bc.z;
+    zb.sumX += bCx;
+    zb.sumZ += bCz;
     zb.weight += 1;
 
     ch.traverse((obj) => {
@@ -7276,9 +7293,9 @@ function megaBatchHeroLandmarksByZone(rootGroup, nightEmissives) {
   }
 
   // 3. Pack shared WebGL2 DataArrayTextures & create the 3 shared Mega materials
-  const diffArrayTex = packDataArrayTexture(diffTexList, 512, 1024, THREE.SRGBColorSpace, 8, [255, 255, 255, 255]);
-  const emArrayTex = packDataArrayTexture(emTexList, 256, 512, THREE.SRGBColorSpace, 4, [255, 255, 255, 255]);
-  const pbrArrayTex = packDataArrayTexture(pbrTexList, 256, 512, THREE.NoColorSpace, 4, [0, 255, 255, 255]);
+  const diffArrayTex = packDataArrayTexture(diffTexList, 512, 1024, THREE.SRGBColorSpace, Math.min(8, maxAnisoCap), [255, 255, 255, 255]);
+  const emArrayTex = packDataArrayTexture(emTexList, 256, 512, THREE.SRGBColorSpace, Math.min(4, maxAnisoCap), [255, 255, 255, 255]);
+  const pbrArrayTex = packDataArrayTexture(pbrTexList, 256, 512, THREE.NoColorSpace, Math.min(4, maxAnisoCap), [0, 255, 255, 255]);
 
   const megaNightUniforms = {
     uNightFactor: { value: 0.0 },

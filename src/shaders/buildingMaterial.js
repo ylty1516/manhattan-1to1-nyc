@@ -56,6 +56,7 @@ export function createCityBuildingMaterial(options = {}) {
     uMistDensity: { value: 0.10 },
     uShadowFadeCenter: { value: new THREE.Vector2(0.0, 0.0) },
     uShadowFadeRadius: { value: 1250.0 },
+    uStreetDetailScale: { value: 1.0 },
     uArchAlbedoRoughArray: { value: archDetail.albedoRoughArray },
     uArchNormalAOArray: { value: archDetail.normalAoArray },
     uDamageCount: { value: 0 },
@@ -118,6 +119,7 @@ export function createFallingSectionBuildingMaterial(sourceBuildingMat = null) {
     uMistDensity: srcU ? srcU.uMistDensity : { value: 0.10 },
     uShadowFadeCenter: srcU ? srcU.uShadowFadeCenter : { value: new THREE.Vector2(0.0, 0.0) },
     uShadowFadeRadius: srcU ? srcU.uShadowFadeRadius : { value: 1250.0 },
+    uStreetDetailScale: srcU ? srcU.uStreetDetailScale : { value: 1.0 },
     uArchAlbedoRoughArray: srcU ? srcU.uArchAlbedoRoughArray : { value: archDetail.albedoRoughArray },
     uArchNormalAOArray: srcU ? srcU.uArchNormalAOArray : { value: archDetail.normalAoArray },
     uDamageCount: { value: 0 },
@@ -163,6 +165,7 @@ function buildCityBuildingMaterialWithUniforms(uniforms, enableDestruction = tru
     shader.uniforms.uMistDensity = uniforms.uMistDensity;
     shader.uniforms.uShadowFadeCenter = uniforms.uShadowFadeCenter;
     shader.uniforms.uShadowFadeRadius = uniforms.uShadowFadeRadius;
+    shader.uniforms.uStreetDetailScale = uniforms.uStreetDetailScale;
     shader.uniforms.uArchAlbedoRoughArray = uniforms.uArchAlbedoRoughArray;
     shader.uniforms.uArchNormalAOArray = uniforms.uArchNormalAOArray;
     if (enableReveal) {
@@ -591,6 +594,7 @@ ${fragRevealDecls}`;
         uniform float uMistDensity;
         uniform vec2 uShadowFadeCenter;
         uniform float uShadowFadeRadius;
+        uniform float uStreetDetailScale;
         uniform highp sampler2DArray uArchAlbedoRoughArray;
         uniform highp sampler2DArray uArchNormalAOArray;
 ${fragDamageDecls}
@@ -748,7 +752,9 @@ ${fragCollapseCutBlock}
         vec2 archDdx = clamp(((vMeta.w > 0.5) ? dUdxRoof : dUdxWall) * (archInvScale * 0.72), vec2(-25.0), vec2(25.0));
         vec2 archDdy = clamp(((vMeta.w > 0.5) ? dUdyRoof : dUdyWall) * (archInvScale * 0.72), vec2(-25.0), vec2(25.0));
         vec4 archAlbR = textureGrad(uArchAlbedoRoughArray, vec3(archUv, archLayer), archDdx, archDdy);
-        vec4 archNrmAO = textureGrad(uArchNormalAOArray, vec3(archUv, archLayer), archDdx, archDdy);
+        vec4 archNrmAO = (uStreetDetailScale > 0.01)
+          ? textureGrad(uArchNormalAOArray, vec3(archUv, archLayer), archDdx, archDdy)
+          : vec4(128.0 / 255.0, 128.0 / 255.0, 0.86, 0.65);
         vec3 archDetailMod = clamp(vec3(1.0) + (archAlbR.rgb - vec3(128.0 / 255.0)) * 0.82, vec3(0.62), vec3(1.38));
         float archCreviceAO = mix(0.60, 1.0, archNrmAO.b);
         vec2 archTexSlope = (archNrmAO.rg - vec2(128.0 / 255.0)) * 2.0;
@@ -791,7 +797,7 @@ ${fragCollapseCutBlock}
             roofDryRough = 0.72;
           }
           vec3 baseRoof = mix(min(diffuseColor.rgb, vec3(0.32)) * 0.65, roofAlbedo, 0.82);
-          float roofMembrane = nycSmoothNoise(vWorldPos.xz * 0.14 + vec2(bSeedInt * 7.3, bSeedInt * 1.9));
+          float roofMembrane = (uStreetDetailScale > 0.01) ? nycSmoothNoise(vWorldPos.xz * 0.14 + vec2(bSeedInt * 7.3, bSeedInt * 1.9)) : 0.5;
           vec2 roofBayUv = fract(vWorldPos.xz / 14.0 + vec2(bSeed * 5.0, bSeed * 3.0));
           float roofSeam = 1.0 - smoothstep(0.0, 0.035, min(min(roofBayUv.x, 1.0 - roofBayUv.x), min(roofBayUv.y, 1.0 - roofBayUv.y)));
           float roofMechAccent = step(0.82, nycHashInt(floor(vWorldPos.xz / 14.0) + vec2(bSeedInt * 11.0, bSeedInt * 23.0))) * (1.0 - roofCellFade);
@@ -833,7 +839,7 @@ ${fragCollapseCutBlock}
             float fRough = mix(0.86, archTexRough, 0.45);
             float fMetal = 0.03;
 
-            if (camDist < 175.0) {
+            if (camDist < 175.0 * uStreetDetailScale) {
               float fwMX = max(uvFwRaw.x * 1.15, 0.004);
               float fwMY = max(uvFwRaw.y * 1.15, 0.004);
               float fCourseY = (-vM) / 0.46;
@@ -1025,7 +1031,7 @@ ${fragCollapseCutBlock}
 
             float reliefDhDu = 0.0;
             float reliefDhDv = 0.0;
-            float reliefStrength = (camDist < 280.0) ? ((1.0 - smoothstep(110.0, 280.0, camDist)) * (1.0 - smoothstep(0.14, 0.45, maxFw)) * parapetBand) : 0.0;
+            float reliefStrength = (uStreetDetailScale > 0.01 && camDist < 280.0) ? ((1.0 - smoothstep(110.0, 280.0, camDist)) * (1.0 - smoothstep(0.14, 0.45, maxFw)) * parapetBand) : 0.0;
 
             // Macro brutalist bay-level panel seams (fine brick/ashlar/stone/metal textures come directly from the 512x512 PBR DataArrayTexture!)
             if (!isGroundFloor && isWindow < 0.98 && masonryMode == 3 && cellFilterFade < 0.95) {
@@ -1093,7 +1099,7 @@ ${fragCollapseCutBlock}
             }
 
             // Carved Window Reveal Shadows, Overhang Lintels & Recessed Stone Sill Highlights (camDist < 240m)
-            if (!isModernGlass && !isMechFloor && !isDoorBay && rawWinOpening < 0.98 && camDist < 240.0) {
+            if (!isModernGlass && !isMechFloor && !isDoorBay && rawWinOpening < 0.98 && camDist < 240.0 * uStreetDetailScale) {
               float revFade = (1.0 - smoothstep(100.0, 240.0, camDist)) * (1.0 - cellFilterFade);
               if (revFade > 0.01) {
                 float framePadX = (sId == 6) ? 0.088 : ((sId == 1) ? 0.058 : 0.040);
@@ -1138,8 +1144,8 @@ ${fragCollapseCutBlock}
                 float fasciaBand = nycFilteredInterval(vM, fwMeterY, s15FasciaBot, s15FasciaTop);
                 float awningBand = nycFilteredInterval(vM, fwMeterY, s15AwningBot, s15AwningTop);
                 float stripeFw = max((uvFwRaw.x / 0.34) * 1.15, 0.005);
-                float stripe = nycFilteredPulse(uM / 0.34, stripeFw, 0.0, 0.45) * (1.0 - smoothstep(0.20, 0.65, stripeFw)) * step(0.32, fract(shopSeed * 7.3));
-                float signStrip = nycFilteredInterval(vM, fwMeterY, s15FasciaBot + 0.14, s15FasciaTop - 0.14) * nycFilteredPulse(gridCoord.x, fw.x, 0.14, 0.72) * (1.0 - smoothstep(140.0, 280.0, camDist));
+                float stripe = nycFilteredPulse(uM / 0.34, stripeFw, 0.0, 0.45) * (1.0 - smoothstep(0.20, 0.65, stripeFw)) * step(0.32, fract(shopSeed * 7.3)) * uStreetDetailScale;
+                float signStrip = nycFilteredInterval(vM, fwMeterY, s15FasciaBot + 0.14, s15FasciaTop - 0.14) * nycFilteredPulse(gridCoord.x, fw.x, 0.14, 0.72) * (1.0 - smoothstep(140.0, 280.0, camDist)) * uStreetDetailScale;
                 vec3 signCol = mix(vec3(1.0, 0.90, 0.68), vec3(0.86, 0.94, 1.0), step(0.65, fract(shopSeed * 19.1)));
                 wallCol = mix(wallCol, mix(awningCol * 0.48, vec3(0.042, 0.046, 0.054), 0.52), fasciaBand);
                 wallCol = mix(wallCol, signCol * 0.95, signStrip * 0.72);
@@ -1161,7 +1167,7 @@ ${fragCollapseCutBlock}
                   wallCol = mix(wallCol, vec3(0.052, 0.055, 0.062), nycFilteredInterval(vM, fwMeterY, 0.0, 0.52) * 0.95);
                   wallCol = mix(wallCol, vec3(0.28, 0.285, 0.295), nycFilteredInterval(vM, fwMeterY, 0.47, 0.54) * 0.88);
                   wallRoughOut = mix(wallRoughOut, 0.30, nycFilteredInterval(vM, fwMeterY, 0.0, 0.54) * 0.80);
-                } else if (doorFam == 1 && camDist < 175.0) {
+                } else if (doorFam == 1 && camDist < 175.0 * uStreetDetailScale) {
                   float gWin = nycFilteredInterval(absDx, fwMeterX, 0.0, 0.54) * nycFilteredInterval(vM, fwMeterY, 0.28, 1.18) * (1.0 - smoothstep(110.0, 175.0, camDist));
                   float gBarFw = max((uvFwRaw.x / 0.13) * 1.15, 0.01);
                   float gBars = nycFilteredPulse(dxM / 0.13, gBarFw, 0.35, 0.24) * (1.0 - smoothstep(0.20, 0.60, gBarFw)) * gWin;
@@ -1171,7 +1177,7 @@ ${fragCollapseCutBlock}
                   wallMetalOut = mix(wallMetalOut, 0.76, gBars * 0.85);
                   isWindow = clamp(isWindow + gWin * (1.0 - gBars * 0.92), 0.0, 1.0);
                 }
-              } else if (camDist >= 175.0) {
+              } else if (camDist >= 175.0 * uStreetDetailScale) {
                 float farW = (doorFam == 0) ? 1.80 : ((doorFam == 1) ? 0.72 : 1.05);
                 float farOpen = nycFilteredInterval(absDx, fwMeterX, 0.0, farW) * nycFilteredInterval(vM, fwMeterY, 0.0, min(3.25, groundH - 0.55));
                 doorOpenMask = farOpen;
@@ -1354,7 +1360,7 @@ ${fragCollapseCutBlock}
             float topCoping = nycFilteredInterval(vM, fwMeterY, bldgH - 0.36, bldgH - 0.02);
             float corniceFade = 1.0 - smoothstep(380.0, 1800.0, camDist);
             float dentilMod = 1.0;
-            if ((sId == 0 || sId == 1 || sId == 3 || sId == 11) && corniceSoffit > 0.01 && camDist < 175.0) {
+            if ((sId == 0 || sId == 1 || sId == 3 || sId == 11) && corniceSoffit > 0.01 && camDist < 175.0 * uStreetDetailScale) {
               float dentFw = max((uvFwRaw.x / 0.56) * 1.15, 0.002);
               float dentVis = (1.0 - smoothstep(95.0, 175.0, camDist)) * (1.0 - smoothstep(0.16, 0.50, dentFw));
               dentilMod = mix(1.0, mix(0.80, 1.16, nycFilteredPulse(uM / 0.56, dentFw, 0.15, 0.45)), dentVis);
@@ -1366,7 +1372,7 @@ ${fragCollapseCutBlock}
             wallCol *= mix(0.83, 1.03, smoothstep(0.0, min(42.0, bldgH * 0.75), vM));
 
             // FEATURES 5 & 6: MASONRY WEATHERING / SILL RUNOFF + WINDOW AC UNITS (STRICT camDist < 165m!)
-            if (camDist < 165.0) {
+            if (camDist < 165.0 * uStreetDetailScale) {
               float nearDetailFade = 1.0 - smoothstep(105.0, 160.0, camDist);
               // Feature 5: NYC Limestone/Brick Weathering & Rainwater Sill/Cornice Soot Runoff Streaks
               if (!isModernGlass && sId != 7 && sId != 15 && isWindow < 0.98) {
@@ -1449,7 +1455,7 @@ ${fragCollapseCutBlock}
               vec3 T_w = (abs(N_w.y) < 0.85) ? normalize(cross(vec3(0.0, 1.0, 0.0), N_w)) : vec3(1.0, 0.0, 0.0);
               vec3 N_pane_w = N_w;
               float paneFw = max(fw.x * (((sId == 13 || sId == 14) && !isGroundFloor) ? 3.0 : (1.0 + hasSplitX)), fw.y * ((sId == 13 && !isGroundFloor) ? 3.0 : 1.0));
-              float paneOpticsFade = (camDist < 650.0) ? ((1.0 - smoothstep(0.24, 0.65, paneFw)) * (1.0 - smoothstep(420.0, 650.0, camDist))) : 0.0;
+              float paneOpticsFade = (uStreetDetailScale > 0.01 && camDist < 650.0) ? ((1.0 - smoothstep(0.24, 0.65, paneFw)) * (1.0 - smoothstep(420.0, 650.0, camDist))) : 0.0;
               float paneH1 = 0.5; float paneH2 = 0.5; float paneRoughVar = 0.5;
               float isRepPane = 0.0; float edgeDust = 0.0; float spacerSeal = 0.0;
               vec3 glassTint = vec3(1.0);
@@ -1482,7 +1488,7 @@ ${fragCollapseCutBlock}
 
                 float rollerWave = 0.0;
                 // FEATURES 1, 2, 3: CLOSE-UP GLASS MICRO-IMPERFECTIONS (STRICT camDist < 175m, fade 110->170m!)
-                if (camDist < 175.0) {
+                if (camDist < 175.0 * uStreetDetailScale) {
                   float microFade = 1.0 - smoothstep(110.0, 170.0, camDist);
                   float microGlassVis = paneOpticsFade * (1.0 - smoothstep(0.14, 0.36, paneFw)) * microFade;
                   float repHash = nycHashInt(paneId + vec2(bSeedInt * 131.0 + 47.0, bSeedInt * 29.0 + 19.0));
@@ -1512,23 +1518,32 @@ ${fragCollapseCutBlock}
 
               float ndotv = clamp(dot(N_w, V_w), 0.0, 1.0);
               float ndotvPane = clamp(dot(N_pane_w, V_w), 0.0, 1.0);
-              float nycFresnel = 0.06 + 0.88 * pow(max(1.0 - ndotvPane, 1e-5), 3.15);
+              float f1Nyc = 1.0 - ndotvPane;
+              float nycFresnel = (uStreetDetailScale > 0.01)
+                ? (0.06 + 0.88 * pow(max(f1Nyc, 1e-5), 3.15))
+                : (0.06 + 0.88 * f1Nyc * f1Nyc * f1Nyc);
 
               vec3 L_sun = normalize(uSunDir);
-              float envDetail = (1.0 - smoothstep(260.0, 380.0, camDist)) * (1.0 - smoothstep(0.65, 0.88, uNightFactor));
-              vec3 paneMirrorCol = nycEvalPaneMirrorEnv(reflect(-V_w, N_pane_w), uSkyTint, L_sun, uSunColor, uCloudCover, uNightFactor, uTime, envDetail);
-
-              if (uNightFactor < 0.85) {
-                vec3 H_sun = normalize(L_sun + V_w);
-                float ndoth = max(dot(N_pane_w, H_sun), 0.0);
-                float ndotl = max(dot(N_pane_w, L_sun), 0.0);
-                float aG = clamp(mix(gRMin, gRMax, paneRoughVar) + maxFw * 0.12 + edgeDust * 0.04, 0.032, 0.26);
-                float a2 = aG * aG;
-                float dDen = ndoth * ndoth * (a2 - 1.0) + 1.0;
-                float ggxD = a2 / (3.14159265 * dDen * dDen + 1e-4);
-                float glintF = 0.10 + 0.90 * pow(max(1.0 - max(dot(H_sun, V_w), 0.0), 1e-5), 5.0);
-                float rawGlint = ggxD * glintF * smoothstep(0.0, 0.12, ndotl) * 0.135 * (1.0 - uNightFactor * 0.88) * (0.30 + 0.70 * paneOpticsFade);
-                nycSolarGlint = (rawGlint / (1.0 + rawGlint * 0.26)) * isWindow * glintScale * (1.0 + 0.12 * isRepPane) * (1.0 - spacerSeal * 0.78);
+              vec3 paneMirrorCol;
+              if (uStreetDetailScale > 0.01) {
+                float envDetail = uStreetDetailScale * (1.0 - smoothstep(260.0, 380.0, camDist)) * (1.0 - smoothstep(0.65, 0.88, uNightFactor));
+                paneMirrorCol = nycEvalPaneMirrorEnv(reflect(-V_w, N_pane_w), uSkyTint, L_sun, uSunColor, uCloudCover, uNightFactor, uTime, envDetail);
+                if (uNightFactor < 0.85) {
+                  vec3 H_sun = normalize(L_sun + V_w);
+                  float ndoth = max(dot(N_pane_w, H_sun), 0.0);
+                  float ndotl = max(dot(N_pane_w, L_sun), 0.0);
+                  float aG = clamp(mix(gRMin, gRMax, paneRoughVar) + maxFw * 0.12 + edgeDust * 0.04, 0.032, 0.26);
+                  float a2 = aG * aG;
+                  float dDen = ndoth * ndoth * (a2 - 1.0) + 1.0;
+                  float ggxD = a2 / (3.14159265 * dDen * dDen + 1e-4);
+                  float glintF = 0.10 + 0.90 * pow(max(1.0 - max(dot(H_sun, V_w), 0.0), 1e-5), 5.0);
+                  float rawGlint = ggxD * glintF * smoothstep(0.0, 0.12, ndotl) * 0.135 * (1.0 - uNightFactor * 0.88) * (0.30 + 0.70 * paneOpticsFade);
+                  nycSolarGlint = (rawGlint / (1.0 + rawGlint * 0.26)) * isWindow * glintScale * (1.0 + 0.12 * isRepPane) * (1.0 - spacerSeal * 0.78);
+                }
+              } else {
+                float rY = reflect(-V_w, N_w).y;
+                vec3 fastSky = mix(mix(vec3(0.055, 0.09, 0.15), uSkyTint * 0.42, 0.40), uSkyTint * 1.12, smoothstep(-0.12, 0.52, rY));
+                paneMirrorCol = fastSky * mix(0.24, 1.04, 1.0 - uNightFactor);
               }
 
               float paneVar = mix(paneH1 * 0.65 + paneH2 * 0.35, 0.5, cellFilterFade);
@@ -1543,7 +1558,7 @@ ${fragCollapseCutBlock}
               paneMirrorCol *= glassTint;
 
               // FEATURE 4: Grazing-angle Low-E coating thin-film birefringence / iridescence (STRICT camDist < 175m!)
-              if (camDist < 175.0 && (isModernGlass || sId == 7) && ndotvPane < 0.42 && paneOpticsFade > 0.01) {
+              if (camDist < 175.0 * uStreetDetailScale && (isModernGlass || sId == 7) && ndotvPane < 0.42 && paneOpticsFade > 0.01) {
                 vec3 iridTint = 0.5 + 0.5 * cos(ndotvPane * 9.0 + paneH2 * 4.5 + vec3(2.1, 0.0, 4.0));
                 float iridAmt = (1.0 - smoothstep(0.06, 0.42, ndotvPane)) * (0.075 + 0.025 * isRepPane) * paneOpticsFade * (1.0 - smoothstep(110.0, 170.0, camDist)) * (1.0 - uNightFactor * 0.65);
                 skyRefl = mix(skyRefl, skyRefl * (0.65 + 0.80 * iridTint) + iridTint * 0.12, iridAmt);
@@ -1583,7 +1598,7 @@ ${fragCollapseCutBlock}
               float roomNightPattern = 1.0;
 
               // Deep Fake 3D Interior Parallax Rooms & Street-Level Lobbies/Shops (STRICT camDist < 225m, fade 140->220m!)
-              if (camDist < 225.0 && abs(N_w.y) < 0.85) {
+              if (camDist < 225.0 * uStreetDetailScale && abs(N_w.y) < 0.85) {
                 float parallaxVis = (1.0 - smoothstep(140.0, 220.0, camDist)) * (1.0 - smoothstep(0.16, 0.48, maxFw));
                 if (parallaxVis > 0.01) {
                   float roomSpanBays = (sId == 0 || sId == 5 || sId == 7 || sId == 8 || sId == 9 || sId == 10 || sId == 13) ? 2.0 : 1.0;
@@ -1717,7 +1732,7 @@ ${fragCollapseCutBlock}
             }
 
             // Style 2 (Red-Brick Tenement): Black Wrought-Iron Exterior Fire Escapes (tightened camDist < 220m)
-            if (sId == 2 && !isGroundFloor && vM > 4.0 && vM < bldgH - 1.65 && bldgH >= 9.5 && camDist < 220.0) {
+            if (sId == 2 && !isGroundFloor && vM > 4.0 && vM < bldgH - 1.65 && bldgH >= 9.5 && camDist < 220.0 * uStreetDetailScale) {
               float feVis = (1.0 - smoothstep(120.0, 220.0, camDist)) * (1.0 - smoothstep(0.18, 0.52, maxFw));
               float pairCoord = (gridCoord.x + floor(bSeedInt * 0.17)) * 0.5;
               if (feVis > 0.01 && mod(floor(pairCoord), 2.0) < 0.5) {
@@ -1826,7 +1841,7 @@ ${fragDamageEvalBlock}
           float directLitVis = smoothstep(0.005, 0.09, dot(reflectedLight.directDiffuse + reflectedLight.directSpecular, vec3(0.333)));
           reflectedLight.directSpecular += uSunColor * nycSolarGlint * directLitVis;
         }
-        if (uNightFactor < 0.98 && uCloudCover > 0.02) {
+        if (uStreetDetailScale > 0.01 && uNightFactor < 0.98 && uCloudCover > 0.02) {
           float nycCld = nycEvalCloudShadow(vWorldPos.xz, uTime, uCloudCover, uNightFactor);
           reflectedLight.directDiffuse *= nycCld;
           reflectedLight.directSpecular *= mix(1.0, nycCld, 0.85);

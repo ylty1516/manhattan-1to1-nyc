@@ -2093,12 +2093,28 @@ async function initApp() {
   const isIntegratedGpu = /Intel\(R\).*(Iris|UHD|HD Graphics)|Intel.*Graphics|SwiftShader|llvmpipe|Microsoft Basic/i.test(
     gpuRendererStr
   );
-  if (isIntegratedGpu) {
-    // Slightly leaner high-mode pixel cap on iGPU (~1.05M px vs 1.1M px) while keeping 1440x900 razor-sharp
-    currentMaxDpr = Math.min(
-      currentMaxDpr,
-      Math.max(0.5, Math.floor(Math.sqrt(1_050_000 / Math.max(1, window.innerWidth * window.innerHeight)) * 1000) / 1000)
-    );
+  function clampGroupTextureAnisotropy(rootGroup, maxAniso) {
+    if (!rootGroup) return;
+    const cap = Math.max(1, Math.min(16, Math.round(maxAniso)));
+    const texKeys = ["map", "normalMap", "bumpMap", "roughnessMap", "metalnessMap", "emissiveMap", "aoMap"];
+    const clampMat = (m) => {
+      if (!m) return;
+      for (let k = 0; k < texKeys.length; k++) {
+        const tex = m[texKeys[k]];
+        if (tex && typeof tex.anisotropy === "number" && tex.anisotropy > cap) {
+          tex.anisotropy = cap;
+          tex.needsUpdate = true;
+        }
+      }
+    };
+    rootGroup.traverse((obj) => {
+      if (!obj || !obj.material) return;
+      if (Array.isArray(obj.material)) {
+        for (let i = 0; i < obj.material.length; i++) clampMat(obj.material[i]);
+      } else {
+        clampMat(obj.material);
+      }
+    });
   }
   // Unlock ANGLE/D3D11 multi-threaded KHR_parallel_shader_compile across all CPU cores!
   // Three.js default `checkShaderErrors = true` forces synchronous gl.getProgramInfoLog() serialization (+15..25s boot stall).
@@ -2127,8 +2143,8 @@ async function initApp() {
     if (typeof postProcess.setQuality === "function") {
       postProcess.setQuality(currentQuality);
     }
-    if (isIntegratedGpu && currentQuality === "high" && typeof postProcess.setAutoBypassComposer === "function") {
-      postProcess.setAutoBypassComposer(true);
+    if (isIntegratedGpu && currentQuality === "high" && typeof postProcess.setAutoFastCrisp === "function") {
+      postProcess.setAutoFastCrisp(true);
     }
   } catch (ppErr) {
     console.warn("Post-processing fallback to direct render:", ppErr);
@@ -2160,9 +2176,9 @@ async function initApp() {
     targetFps: 60,
     locked: true,
     adaptiveScale: true,
-    scaleSteps: isIntegratedGpu ? [1.0, 0.90, 0.80, 0.72] : [1.0, 0.92, 0.85, 0.78],
-    scaleDownHoldMs: isIntegratedGpu ? 400 : 450,
-    scaleCooldownMs: isIntegratedGpu ? 900 : 1500,
+    scaleSteps: isIntegratedGpu ? [1.0, 0.94, 0.88] : [1.0, 0.94, 0.88, 0.85],
+    scaleDownHoldMs: isIntegratedGpu ? 500 : 450,
+    scaleCooldownMs: isIntegratedGpu ? 1200 : 1500,
   });
   framePacer.applyScaleToRenderer(
     renderer,
@@ -2183,6 +2199,7 @@ async function initApp() {
     manifest,
     terrain,
     { createCityBuildingMaterial, createDestructibleBuildingMaterial, createTacticalBuildingMaterial },
+    { setArchitecturalTextureMaxAnisotropy },
     { createRoadMaterial, createRoadMarkingsMaterial, updateStreetHeadlights },
     { createSidewalkMaterial },
     { createParkGroundMaterial, createPlazaMaterial, createMedianMaterial },
@@ -2218,6 +2235,7 @@ async function initApp() {
     fetch("/data/manifest.json").then((r) => r.json()),
     loadTerrainGrid("/data/terrain.bin"),
     import("./shaders/buildingMaterial.js"),
+    import("./shaders/architecturalDetailTextures.js"),
     import("./shaders/roadMaterial.js"),
     import("./shaders/sidewalkMaterial.js"),
     import("./shaders/parkGroundMaterial.js"),
@@ -2309,6 +2327,7 @@ async function initApp() {
     outerChunks = sorted.slice(cut);
   }
 
+  setArchitecturalTextureMaxAnisotropy(isIntegratedGpu ? 4 : 16);
   const buildingMat = createCityBuildingMaterial({ enableDestruction: false });
   let damagedBuildingMat = null;
   const damagedChunkIdSet = new Set();
@@ -2393,10 +2412,16 @@ async function initApp() {
   const riverWaterMat = createNYCWaterMaterial(false);
   const lakeWaterMat = createNYCWaterMaterial(true);
 
-  const heroSystem = buildHeroLandmarks(terrain.sample, ALL_DISTRICT_BUILDERS);
+  const heroSystem = buildHeroLandmarks(terrain.sample, ALL_DISTRICT_BUILDERS, {
+    maxAnisotropy: isIntegratedGpu ? 4 : 8,
+  });
   const bridgeSystem = buildManhattanBridges();
   const outerBoroughs = buildOuterBoroughs(terrain.sample);
   const worldPhysics = createWorldPhysics({ sampleTerrain: terrain.sample });
+  if (isIntegratedGpu) {
+    clampGroupTextureAnisotropy(heroSystem.group, 4);
+    clampGroupTextureAnisotropy(bridgeSystem.group, 4);
+  }
 
   cityRoot.add(heroSystem.group);
   cityRoot.add(bridgeSystem.group);
@@ -2715,12 +2740,51 @@ async function initApp() {
 
   const surfaceMaterials = [roadMat, roadMarkingsMat, landMat, parksMat, plazaMat, medianMat];
   let elevGuardrailMesh = null;
+  let elevGuardrailTiled = null;
   const elevShadowMeshes = [];
+  const elevShadowTiled = [];
+  const elevTiledLayers = [];
+  const ELEV_TILE_TARGETS = new Set([
+    "Elevated_Asphalt_Decks",
+    "Elevated_Concrete_Structures_Barriers_Piers",
+    "Elevated_Riveted_Steel_Girders_Bents_125Arches",
+    "Elevated_Galvanized_Guardrails_Gantries_LampPoles",
+  ]);
   if (elevatedHighways) {
+    if (isIntegratedGpu) {
+      clampGroupTextureAnisotropy(elevatedHighways.group, 4);
+    }
     scene.add(elevatedHighways.group);
-    for (let i = 0; i < elevatedHighways.group.children.length; i++) {
-      const child = elevatedHighways.group.children[i];
+    const elevChildren = elevatedHighways.group.children.slice();
+    for (let i = 0; i < elevChildren.length; i++) {
+      const child = elevChildren[i];
       if (!child) continue;
+      if (
+        ELEV_TILE_TARGETS.has(child.name) &&
+        child.isMesh &&
+        child.geometry &&
+        !child.geometry.index &&
+        (child.geometry.getAttribute("position")?.count || 0) >= 3000
+      ) {
+        const tiled = createTiledGroundLayer(child.name, child.geometry, child.material, {
+          cellSize: 550,
+          castShadow: child.castShadow,
+          receiveShadow: child.receiveShadow,
+          allowRaycast: true,
+        });
+        elevatedHighways.group.remove(child);
+        elevatedHighways.group.add(tiled.group);
+        elevTiledLayers.push(tiled);
+        if (child.name === "Elevated_Galvanized_Guardrails_Gantries_LampPoles") {
+          elevGuardrailTiled = tiled;
+        } else if (
+          child.name === "Elevated_Concrete_Structures_Barriers_Piers" ||
+          child.name === "Elevated_Riveted_Steel_Girders_Bents_125Arches"
+        ) {
+          elevShadowTiled.push(tiled);
+        }
+        continue;
+      }
       if (child.name === "Elevated_Galvanized_Guardrails_Gantries_LampPoles") {
         elevGuardrailMesh = child;
       } else if (
@@ -3964,10 +4028,14 @@ async function initApp() {
     return s;
   }
 
+  const _xrayRayDir = new THREE.Vector3();
+  const _xrayRayOut = { hit: false, dist: 0, point: new THREE.Vector3(), normal: new THREE.Vector3(), bin: null, isHero: false };
+  let _lastRevealOccluded = false;
   function updateTacticalRevealChunks(forceReset = false) {
     const u = buildingMat.userData?.uniforms;
     const isTacActive = !forceReset && camCtrl.getMode() === "tactical" && !camCtrl.isTacticalAtlas();
     if (!isTacActive) {
+      _lastRevealOccluded = false;
       if (u && u.uRevealCount) u.uRevealCount.value = 0;
       if (swappedTacticalChunks.size > 0) {
         for (const m of swappedTacticalChunks) {
@@ -3983,15 +4051,54 @@ async function initApp() {
       tacticalBuildingMat = createTacticalBuildingMaterial(buildingMat);
     }
     const tf = camCtrl.getTacticalFocus();
-    if (u && u.uRevealCount && u.uRevealSpheres) {
-      u.uRevealCount.value = tacticalUnits.getRevealPoints(u.uRevealSpheres.value, tf);
-    }
-
     _revealFrameCount++;
     const moved = Math.hypot(tf.x - _lastRevealFocus.x, tf.z - _lastRevealFocus.z);
-    if (_revealFrameCount - lastRevealSwapFrame < 6 && moved < 12.0) return;
+    if (_revealFrameCount - lastRevealSwapFrame < 6 && moved < 3.0) {
+      if (!_lastRevealOccluded && u && u.uRevealCount) u.uRevealCount.value = 0;
+      return;
+    }
     lastRevealSwapFrame = _revealFrameCount;
     _lastRevealFocus.set(tf.x, tf.z);
+
+    let revealCount = 0;
+    let anyOccluded = false;
+    if (u && u.uRevealCount && u.uRevealSpheres) {
+      revealCount = tacticalUnits.getRevealPoints(u.uRevealSpheres.value, tf);
+      if (revealCount > 0 && buildingDestruction && typeof buildingDestruction.raycastBuildings === "function") {
+        const cx = camera.position.x;
+        const cy = camera.position.y;
+        const cz = camera.position.z;
+        const spheres = u.uRevealSpheres.value;
+        for (let i = 0; i < revealCount; i++) {
+          const sp = spheres[i];
+          const dx = sp.x - cx;
+          const dy = sp.y + 1.8 - cy;
+          const dz = sp.z - cz;
+          const dist = Math.hypot(dx, dy, dz);
+          if (dist > 4.0) {
+            const inv = 1.0 / dist;
+            _xrayRayDir.set(dx * inv, dy * inv, dz * inv);
+            const hit = buildingDestruction.raycastBuildings(camera.position, _xrayRayDir, dist - 2.5, _xrayRayOut);
+            if (hit && hit.hit) {
+              anyOccluded = true;
+              break;
+            }
+          }
+        }
+      }
+      u.uRevealCount.value = anyOccluded ? revealCount : 0;
+    }
+    _lastRevealOccluded = anyOccluded;
+
+    if (!anyOccluded) {
+      if (swappedTacticalChunks.size > 0) {
+        for (const m of swappedTacticalChunks) {
+          if (m && m.material === tacticalBuildingMat) m.material = buildingMat;
+        }
+        swappedTacticalChunks.clear();
+      }
+      return;
+    }
 
     // Swap ONLY nearest <= 2 building chunks within <= 165m to v18-xray (cuts discard overdraw 65%!)
     const candidates = [];
@@ -5874,6 +5981,22 @@ async function initApp() {
     const cullX = isTacMode ? tf.x : camX;
     const cullZ = isTacMode ? tf.z : camZ;
 
+    // Zero-recompile tactical/aerial shader LOD: full street-eye PBR/doors/parallax/AC at <=85m AGL or zoomed span <45m
+    const wantStreetDetail = isTacMode
+      ? (!isTacAtlas && tf && tf.span < 45.0 ? 1.0 : 0.0)
+      : camAGL <= 85.0
+        ? 1.0
+        : 0.0;
+    if (buildingMat?.userData?.uniforms?.uStreetDetailScale) {
+      buildingMat.userData.uniforms.uStreetDetailScale.value = wantStreetDetail;
+    }
+    if (roadMat?.userData?.uniforms?.uStreetDetailScale) {
+      roadMat.userData.uniforms.uStreetDetailScale.value = wantStreetDetail;
+    }
+    if (landMat?.userData?.uniforms?.uStreetDetailScale) {
+      landMat.userData.uniforms.uStreetDetailScale.value = wantStreetDetail;
+    }
+
     // Altitude-adaptive aerial LOD: hide sub-pixel street details >220–300m AGL (-1.32M tris & -239k shadow tris at opening view!)
     // 100% restored automatically below 220m AGL for street, driving & on-foot play!
     const showFineStreetDetails = camAGL <= 220.0;
@@ -5884,7 +6007,9 @@ async function initApp() {
         ? Math.max(620, tf.span * 1.85)
         : Math.max(120, tf.span * 1.45)
       : camAGL <= 45.0
-        ? 520.0
+        ? isIntegratedGpu
+          ? 340.0
+          : 520.0
         : 650.0;
 
     landTiled.updateCulling(cullX, cullZ, groundDist, useFullGround);
@@ -5903,6 +6028,7 @@ async function initApp() {
       mediansTiled.updateCulling(cullX, cullZ, groundDist, useFullGround);
     }
 
+    const isTacClose = isTacMode && !isTacAtlas;
     // Distance-cull off-sector HeroZone_* mega-batches and non-local island systems in tactical close-up
     if (heroSystem && typeof heroSystem.setDistanceCull === "function") {
       const heroMaxDist = isTacMode
@@ -5910,11 +6036,12 @@ async function initApp() {
           ? 720
           : Math.max(125, tf.span * 1.45)
         : camAGL < 45.0
-          ? 2600
+          ? isIntegratedGpu
+            ? 1400
+            : 2600
           : Infinity;
-      heroSystem.setDistanceCull(cullX, cullZ, heroMaxDist);
+      heroSystem.setDistanceCull(cullX, cullZ, heroMaxDist, isTacClose || camAGL > 180.0);
     }
-    const isTacClose = isTacMode && !isTacAtlas;
     const isTacLandlocked =
       isTacClose && Math.abs(tf.x) < 1200 && tf.z > -4200 && tf.z < 3400;
     if (piersMesh) piersMesh.visible = !isTacLandlocked;
@@ -5947,9 +6074,28 @@ async function initApp() {
     if (elevGuardrailMesh && elevGuardrailMesh.visible !== showFineStreetDetails) {
       elevGuardrailMesh.visible = showFineStreetDetails;
     }
+    if (elevGuardrailTiled) {
+      elevGuardrailTiled.setLayerVisible(showFineStreetDetails);
+    }
     for (let i = 0; i < elevShadowMeshes.length; i++) {
       if (elevShadowMeshes[i].castShadow !== showFineStreetDetails) {
         elevShadowMeshes[i].castShadow = showFineStreetDetails;
+      }
+    }
+    for (let i = 0; i < elevShadowTiled.length; i++) {
+      elevShadowTiled[i].setCastShadow(showFineStreetDetails);
+    }
+    if (elevatedHighways && elevatedHighways.group && elevatedHighways.group.visible && elevTiledLayers.length > 0) {
+      const useFullElev = !isTacMode && camAGL > 140.0;
+      const elevDist = isTacMode
+        ? isTacAtlas
+          ? Math.max(700, tf.span * 2.0)
+          : Math.max(260, tf.span * 2.5)
+        : isIntegratedGpu
+          ? 480.0
+          : 750.0;
+      for (let i = 0; i < elevTiledLayers.length; i++) {
+        elevTiledLayers[i].updateCulling(cullX, cullZ, elevDist, useFullElev);
       }
     }
 
@@ -5981,10 +6127,9 @@ async function initApp() {
       if (isTacMode) {
         maxDist = isTacAtlas ? Math.max(680, tf.span * 2.1) : Math.max(145, tf.span * 1.65);
       } else if (isStreetLevel) {
-        // Street level (camAGL < 45m): strictly <= 2,200m (1,450m @ <=25m -> 2,200m @ 45m)
-        // Preserves full foreground/midground skyline & front-to-back Hi-Z renderOrder while dropping distant 10km chunks!
+        // Street level (camAGL < 45m): strictly <= 2,200m (tighter on iGPU for smooth 60 FPS driving!)
         const st = camAGL <= 25.0 ? 0.0 : (camAGL - 25.0) / 20.0;
-        maxDist = 1450.0 + st * 750.0;
+        maxDist = isIntegratedGpu ? 850.0 + st * 450.0 : 1450.0 + st * 750.0;
       } else {
         const at = hEff <= 45.0 ? 0.0 : hEff >= 110.0 ? 1.0 : (hEff - 45.0) / 65.0;
         maxDist = 2200.0 + at * 3300.0; // 2,200m @ 45m -> 5,500m @ 110m
@@ -6106,8 +6251,11 @@ async function initApp() {
     if (typeof postProcess.setAutoShedCinematic === "function") {
       postProcess.setAutoShedCinematic(false);
     }
+    if (typeof postProcess.setAutoFastCrisp === "function") {
+      postProcess.setAutoFastCrisp(Boolean(isIntegratedGpu && currentQuality === "high"));
+    }
     if (typeof postProcess.setAutoBypassComposer === "function") {
-      postProcess.setAutoBypassComposer(Boolean(isIntegratedGpu && currentQuality === "high"));
+      postProcess.setAutoBypassComposer(false);
     }
     lowHeadroomSec = 0;
     highHeadroomSec = 0;
@@ -6117,12 +6265,6 @@ async function initApp() {
       window.devicePixelRatio,
       currentQuality
     );
-    if (isIntegratedGpu && currentQuality === "high") {
-      currentMaxDpr = Math.min(
-        currentMaxDpr,
-        Math.max(0.5, Math.floor(Math.sqrt(1_050_000 / Math.max(1, window.innerWidth * window.innerHeight)) * 1000) / 1000)
-      );
-    }
     postProcess.setQuality(currentQuality);
     framePacer.applyScaleToRenderer(
       renderer,
@@ -8257,7 +8399,11 @@ async function initApp() {
       ecoMode: Boolean(framePacer.isEcoMode?.()),
       ecoTargetFps: framePacer.getEcoTargetFps?.() || 0,
       autoShedCinematic: Boolean(postProcess.isAutoShedCinematic?.()),
+      autoFastCrisp: Boolean(postProcess.isAutoFastCrisp?.()),
+      fastCrispMode: Boolean(postProcess.getMetrics?.().fastCrispMode),
       autoBypassComposer: Boolean(postProcess.isAutoBypassComposer?.()),
+      xrayChunkCount: swappedTacticalChunks.size,
+      uStreetDetailScale: buildingMat?.userData?.uniforms?.uStreetDetailScale?.value ?? 1.0,
       isIntegratedGpu,
       gpuRenderer: gpuRendererStr,
       bgPausedCount,
@@ -9259,21 +9405,21 @@ async function initApp() {
         currentQuality === "high" &&
         !isIntegratedGpu &&
         !postProcess.isEcoMode?.() &&
-        typeof postProcess.setAutoBypassComposer === "function"
+        typeof postProcess.setAutoFastCrisp === "function"
       ) {
-        const bypassing = Boolean(postProcess.isAutoBypassComposer?.());
-        if (!bypassing && displayFps > 0 && displayFps < 50) {
+        const fastCrisp = Boolean(postProcess.isAutoFastCrisp?.());
+        if (!fastCrisp && displayFps > 0 && displayFps < 50) {
           lowHeadroomSec += uiTimer;
           highHeadroomSec = 0;
           if (lowHeadroomSec >= 1.2) {
-            postProcess.setAutoBypassComposer(true);
+            postProcess.setAutoFastCrisp(true);
             lowHeadroomSec = 0;
           }
-        } else if (bypassing && displayFps >= 59 && pStats.emaWorkMs < 8.0) {
+        } else if (fastCrisp && displayFps >= 59 && pStats.emaWorkMs < 8.0) {
           highHeadroomSec += uiTimer;
           lowHeadroomSec = 0;
           if (highHeadroomSec >= 6.0) {
-            postProcess.setAutoBypassComposer(false);
+            postProcess.setAutoFastCrisp(false);
             highHeadroomSec = 0;
           }
         } else {
