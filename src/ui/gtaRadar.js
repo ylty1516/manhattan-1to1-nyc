@@ -1429,6 +1429,8 @@ export function createGtaRadar(options = {}) {
         : null;
     const pursuitBlips = Array.isArray(state.pursuitBlips) ? state.pursuitBlips : null;
     const pursuitCount = pursuitBlips ? pursuitBlips.length : 0;
+    const cityWarBlips = Array.isArray(state.cityWarBlips) ? state.cityWarBlips : null;
+    const cityWarCount = cityWarBlips ? cityWarBlips.length : 0;
     const wantedStars = clamp(Number.isFinite(state.wantedStars) ? Math.round(state.wantedStars) : 0, 0, 5);
     if (
       Boolean(missionWp) !== prevMissionActive ||
@@ -1578,6 +1580,7 @@ export function createGtaRadar(options = {}) {
       const evadeDelta = Math.abs(evadeProgress01 - lastDrawEvadeProgress01);
       const missionPulseTick = missionActive && canvasAccumSec >= RADAR_THROTTLE_CONFIG.idleIntervalSec;
       const pursuitFlashTick = pursuitCount > 0 && pursuitFlashPhase !== lastDrawPursuitFlashPhase;
+      const cityWarTick = cityWarCount > 0 && canvasAccumSec >= 0.25;
 
       if (
         movedSq >= IDLE_POS_EPS_SQ ||
@@ -1590,6 +1593,7 @@ export function createGtaRadar(options = {}) {
         trafficBlipHash !== lastDrawTrafficBlipHash ||
         pursuitHash !== lastDrawPursuitHash ||
         pursuitFlashTick ||
+        cityWarTick ||
         missionPulseTick
       ) {
         shouldRedrawCanvas = true;
@@ -1774,6 +1778,46 @@ export function createGtaRadar(options = {}) {
           ctx.arc(cx, cy, 3.2, 0, Math.PI * 2);
           ctx.fill();
           ctx.stroke();
+        }
+      }
+
+      // 3e-2b. Live City-Wide Maneuver Blips (8 Horde Columns red, 4 Supply Convoys cyan)
+      if (cityWarCount > 0) {
+        const maxEdge = Math.max(RADAR_W, RADAR_H) * 0.44;
+        const cwPulse = 0.5 + 0.5 * Math.sin(radarClock * 4.2);
+        for (let i = 0; i < cityWarCount; i++) {
+          const b = cityWarBlips[i];
+          if (!b || !Number.isFinite(b.x) || !Number.isFinite(b.z)) continue;
+          let bx = (b.x - px) * scalePxPerM;
+          let by = (b.z - pz) * scalePxPerM;
+          const d = Math.hypot(bx, by);
+          if (d > maxEdge) {
+            const s = maxEdge / d;
+            bx *= s;
+            by *= s;
+          }
+          if (b.kind === "horde") {
+            ctx.fillStyle = `rgba(239, 68, 68, ${0.28 + 0.25 * cwPulse})`;
+            ctx.beginPath();
+            ctx.arc(bx, by, 4.8 + cwPulse * 1.8, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = "#ef4444";
+            ctx.beginPath();
+            ctx.moveTo(bx, by - 3.2);
+            ctx.lineTo(bx + 3.0, by);
+            ctx.lineTo(bx, by + 3.2);
+            ctx.lineTo(bx - 3.0, by);
+            ctx.closePath();
+            ctx.fill();
+          } else {
+            ctx.fillStyle = "#38bdf8";
+            ctx.strokeStyle = "#08101c";
+            ctx.lineWidth = 1.0;
+            ctx.beginPath();
+            ctx.arc(bx, by, 2.9, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+          }
         }
       }
 

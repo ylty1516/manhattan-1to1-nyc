@@ -684,8 +684,8 @@ export function createCameraController(camera, domElement, sampleTerrain) {
           const speed = Math.max(28, tacticalSpan * 0.55) * fast * safeDt;
           const cy = Math.cos(tacticalYaw);
           const sy = Math.sin(tacticalYaw);
-          tacticalTarget.x += (dx * cy + dz * sy) * speed;
-          tacticalTarget.z += (-dx * sy + dz * cy) * speed;
+          tacticalTarget.x = THREE.MathUtils.clamp(tacticalTarget.x + (dx * cy + dz * sy) * speed, -2400, 2600);
+          tacticalTarget.z = THREE.MathUtils.clamp(tacticalTarget.z + (-dx * sy + dz * cy) * speed, -7500, 4800);
         }
         if (keys.has("KeyE")) tacticalYaw += 0.85 * fast * safeDt;
         if (keys.has("KeyQ")) tacticalYaw -= 0.85 * fast * safeDt;

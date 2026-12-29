@@ -136,9 +136,9 @@ body.ui-hidden .tac-hud-root * {
   transform: translateX(-50%);
   display: inline-flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   height: 36px;
-  padding: 0 8px 0 13px;
+  padding: 0 8px 0 12px;
   border-radius: 10px;
   background: rgba(7, 16, 28, 0.88);
   border: 1px solid rgba(148, 178, 214, 0.34);
@@ -148,6 +148,181 @@ body.ui-hidden .tac-hud-root * {
   pointer-events: auto;
   white-space: nowrap;
 }
+/* ---- City-Wide 5-Sector Live Maneuver Strip & RAM Pill ---- */
+.tac-city-strip {
+  position: fixed;
+  top: 56px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 6px;
+  border-radius: 8px;
+  background: rgba(6, 14, 24, 0.82);
+  border: 1px solid rgba(148, 178, 214, 0.24);
+  backdrop-filter: blur(10px);
+  pointer-events: auto;
+  white-space: nowrap;
+}
+.tac-sec-chip {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 5px;
+  background: rgba(15, 28, 46, 0.85);
+  border: 1px solid rgba(148, 178, 214, 0.22);
+  color: #cbd5e1;
+  font-size: 10px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.tac-sec-chip:hover { border-color: rgba(245, 190, 72, 0.65); color: #fff; }
+.tac-sec-chip.is-active { border-color: #f5be48; color: #fde68a; background: rgba(245, 190, 72, 0.14); }
+.tac-sec-badge {
+  padding: 0 3px;
+  border-radius: 3px;
+  font-size: 9px;
+  font-weight: 900;
+}
+.tac-sec-badge.aid { background: rgba(16, 185, 129, 0.28); color: #6ee7b7; }
+.tac-sec-badge.evac { background: rgba(56, 189, 248, 0.28); color: #7dd3fc; }
+.tac-ram-pill {
+  position: fixed;
+  top: 56px;
+  right: 16px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 8px;
+  background: rgba(7, 16, 28, 0.86);
+  border: 1px solid rgba(56, 189, 248, 0.34);
+  color: #7dd3fc;
+  font-family: Consolas, monospace;
+  font-size: 10.5px;
+  font-weight: 700;
+  pointer-events: none;
+  white-space: nowrap;
+}
+body.nyc-crisis-possessed .gta-micro-hint,
+body.nyc-crisis-possessed #gta-micro-hint {
+  display: none !important;
+  opacity: 0 !important;
+}
+.tac-sq-group {
+  display: inline-flex;
+  align-items: stretch;
+  gap: 5px;
+  padding: 4px 6px;
+  border-radius: 10px;
+  background: rgba(4, 10, 18, 0.54);
+  border: 1px solid rgba(148, 178, 214, 0.18);
+}
+.tac-sq-group.is-mobile {
+  border-color: rgba(168, 85, 247, 0.42);
+  background: rgba(26, 12, 42, 0.42);
+}
+.tac-sq-group-label {
+  writing-mode: vertical-rl;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: #cbd5e1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 2px;
+  opacity: 0.82;
+}
+.tac-fps-btn {
+  appearance: none;
+  width: 100%;
+  margin-top: 2px;
+  padding: 1px 4px;
+  border-radius: 4px;
+  border: 1px solid rgba(168, 85, 247, 0.55);
+  background: rgba(168, 85, 247, 0.24);
+  color: #f3e8ff;
+  font-size: 9.5px;
+  font-weight: 800;
+  cursor: pointer;
+}
+.tac-fps-btn:hover { background: rgba(168, 85, 247, 0.48); color: #fff; }
+.tac-sq-escort {
+  font-size: 8.5px;
+  color: #7dd3fc;
+  font-weight: 800;
+}
+/* ---- FPS / TPS Operator Field Bar ---- */
+.tac-op-overlay {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  display: none;
+  z-index: 33;
+}
+.tac-op-overlay.is-show { display: block; }
+.tac-op-prompt {
+  position: fixed;
+  bottom: 84px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: rgba(7, 16, 28, 0.90);
+  border: 1px solid #34d399;
+  color: #d1fae5;
+  font-size: 12px;
+  font-weight: 800;
+  white-space: nowrap;
+  display: none;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
+}
+.tac-op-prompt.is-blocked { border-color: #f87171; color: #fecaca; }
+.tac-op-prompt.is-show { display: block; }
+.tac-op-bar {
+  position: fixed;
+  bottom: 16px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 12px;
+  border-radius: 10px;
+  background: rgba(7, 16, 28, 0.88);
+  border: 1px solid rgba(168, 85, 247, 0.55);
+  backdrop-filter: blur(12px);
+  font-size: 11px;
+  font-weight: 700;
+  color: #e2e8f0;
+  pointer-events: auto;
+  white-space: nowrap;
+}
+.tac-op-bar kbd {
+  font-family: Consolas, monospace;
+  font-size: 10px;
+  padding: 1px 4px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.14);
+  color: #fde68a;
+}
+.tac-op-ret-btn {
+  appearance: none;
+  padding: 3px 9px;
+  border-radius: 6px;
+  border: 1px solid rgba(245, 190, 72, 0.65);
+  background: rgba(245, 190, 72, 0.22);
+  color: #fef08a;
+  font-size: 10.5px;
+  font-weight: 800;
+  cursor: pointer;
+}
+.tac-op-ret-btn:hover { background: rgba(245, 190, 72, 0.42); color: #fff; }
 .tac-wave-stat {
   display: inline-flex;
   align-items: baseline;
@@ -482,11 +657,12 @@ function injectStyles() {
 }
 
 const SQUAD_ICONS = {
+  mobile_alpha: `<svg class="tac-sq-ico" viewBox="0 0 24 16" fill="none"><path d="M13 1L4 9h6l-1 6 11-9h-6l-1-5z" fill="#a855f7" stroke="#f3e8ff" stroke-width="0.9"/></svg>`,
+  mobile_bravo: `<svg class="tac-sq-ico" viewBox="0 0 24 16" fill="none"><path d="M13 1L4 9h6l-1 6 11-9h-6l-1-5z" fill="#06b6d4" stroke="#cffafe" stroke-width="0.9"/></svg>`,
+  mobile_charlie: `<svg class="tac-sq-ico" viewBox="0 0 24 16" fill="none"><rect x="9.5" y="1.5" width="5" height="13" rx="1" fill="#10b981"/><rect x="5" y="5.5" width="14" height="5" rx="1" fill="#10b981"/></svg>`,
   nypd: `<svg class="tac-sq-ico" viewBox="0 0 24 16" fill="none"><path d="M12 1L4 4.5v5C4 13.5 7.5 15.5 12 16c4.5-.5 8-2.5 8-6.5v-5L12 1z" fill="#3b82f6" stroke="#dbeafe" stroke-width="1.2"/></svg>`,
-  ems: `<svg class="tac-sq-ico" viewBox="0 0 24 16" fill="none"><rect x="9.5" y="1.5" width="5" height="13" rx="1" fill="#14b8a6"/><rect x="5" y="5.5" width="14" height="5" rx="1" fill="#14b8a6"/></svg>`,
   infantry: `<svg class="tac-sq-ico" viewBox="0 0 24 16" fill="none"><path d="M5 11l7-5 7 5M5 6l7-4 7 4" stroke="#ecb63e" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>`,
   m1_tank: `<svg class="tac-sq-ico" viewBox="0 0 28 16" fill="none"><rect x="2" y="9" width="21" height="5" rx="2.5" fill="#d5995e"/><rect x="7" y="4.5" width="11" height="4.5" rx="1" fill="#f59e0b"/><rect x="17" y="5.8" width="10" height="2" rx="0.5" fill="#fde68a"/></svg>`,
-  mobile: `<svg class="tac-sq-ico" viewBox="0 0 24 16" fill="none"><path d="M13 1L4 9h6l-1 6 11-9h-6l-1-5z" fill="#a855f7" stroke="#f3e8ff" stroke-width="0.9"/></svg>`,
   m2_bradley: `<svg class="tac-sq-ico" viewBox="0 0 28 16" fill="none"><rect x="3" y="8.5" width="20" height="5.5" rx="2" fill="#68714f"/><rect x="8" y="4" width="9" height="4.5" rx="1" fill="#84cc16"/><rect x="16" y="5.5" width="8" height="1.8" rx="0.5" fill="#d9f99d"/></svg>`,
 };
 
@@ -496,6 +672,8 @@ const STATE_ZH = {
   firing: "交火",
   healing: "救援",
   holding: "驻守",
+  escorting: "掩护",
+  possessed: "接管",
   bleeding: "待救",
   blocked: "受阻",
   down: "失能",
@@ -503,7 +681,8 @@ const STATE_ZH = {
 
 const ACTION_LABELS = {
   artillery: "左键点击建筑或街道发射 120mm 重炮 · 右键/Esc 取消",
-  barricade: "左键点击路面部署混凝土防爆路障 · 右键/Esc 取消",
+  barricade: "左键点击路面派遣最近机动小队前往布设路障 · 右键/Esc 取消",
+  mine: "左键点击路面派遣最近机动小队前往埋设感应地雷 · 右键/Esc 取消",
   clear: "左键点击瓦砾/弹坑/路障执行工兵清障 · 右键/Esc 取消",
 };
 
@@ -513,6 +692,9 @@ export function createTacticalHud({
   onSelectSector,
   onOpenStrategicMap,
   onSelectSquad,
+  onPossessSquad,
+  onExitPossession,
+  onToggleViewMode,
   onAction,
   onSubwayTransfer,
   onNextWave,
@@ -558,12 +740,15 @@ export function createTacticalHud({
       <button class="tac-wave-btn" id="tac-btn-wave" type="button" title="立即召唤下一波尸潮 [N]">+波次 N</button>
     </div>
 
+    <div class="tac-ram-pill" id="tac-ram-pill">RAM -- MB · --/32</div>
+    <div class="tac-city-strip" id="tac-city-strip"></div>
+
     <div class="tac-box-select" id="tac-box-select"></div>
     <div class="tac-order-banner" id="tac-order-banner"></div>
     <div class="tac-tag-layer" id="tac-tag-layer"></div>
 
     <div class="tac-squad-bar" id="tac-squad-bar">
-      <div class="tac-squad-hint">左键点选/框选 · 1-6 选队 · F2 全选 · 右键移动/集火 · Space 暂停 · H 驻守 · Tab 全区</div>
+      <div class="tac-squad-hint">1-3 机动小队 · F1-F3 接管FPS · 4-7 AI掩护 · U 护卫机动队 · B 路障 · G 地雷 · Space 暂停 · Tab 全区</div>
       <div class="tac-squad-row" id="tac-squad-row"></div>
     </div>
 
@@ -575,10 +760,25 @@ export function createTacticalHud({
       <div class="tac-support-grid">
         <button class="tac-act-btn" data-act="artillery"><span>M1重炮</span><kbd>Z</kbd></button>
         <button class="tac-act-btn" data-act="demolition"><span>爆破模式</span><kbd>X</kbd></button>
-        <button class="tac-act-btn" data-act="barricade"><span>布设路障</span><kbd>B</kbd></button>
+        <button class="tac-act-btn" data-act="barricade"><span>机动路障</span><kbd>B</kbd></button>
+        <button class="tac-act-btn" data-act="mine"><span>机动地雷</span><kbd>G</kbd></button>
+        <button class="tac-act-btn" data-act="escort"><span>AI掩护</span><kbd>U</kbd></button>
         <button class="tac-act-btn" data-act="clear"><span>工兵清障</span><kbd>C</kbd></button>
         <button class="tac-act-btn" data-act="chopper"><span>直升机</span><kbd>R</kbd></button>
         <button class="tac-act-btn" data-act="restore"><span>复原街区</span><kbd>K</kbd></button>
+      </div>
+    </div>
+
+    <div class="tac-op-overlay" id="tac-op-overlay">
+      <div class="tac-op-prompt" id="tac-op-prompt"></div>
+      <div class="tac-op-bar" id="tac-op-bar">
+        <span id="tac-op-squad" style="color:#d8b4fe;font-weight:900">机动 A 队</span>
+        <span class="tac-sep"></span>
+        <span><kbd>F</kbd> 路障</span>
+        <span><kbd>G</kbd> 地雷</span>
+        <span><kbd>E</kbd> 救助/撤离</span>
+        <button class="tac-op-ret-btn" id="tac-op-view-btn" type="button"><kbd>V</kbd> FPS</button>
+        <button class="tac-op-ret-btn" id="tac-op-ret-btn" type="button"><kbd>T</kbd> 返回总控</button>
       </div>
     </div>
   `;
@@ -594,12 +794,34 @@ export function createTacticalHud({
   const valEvac = root.querySelector("#tac-val-evac");
   const waveBtn = root.querySelector("#tac-btn-wave");
   const pauseBtn = root.querySelector("#tac-btn-pause");
+  const ramPill = root.querySelector("#tac-ram-pill");
+  const cityStrip = root.querySelector("#tac-city-strip");
   const boxSelEl = root.querySelector("#tac-box-select");
   const squadRow = root.querySelector("#tac-squad-row");
   const squadBar = root.querySelector("#tac-squad-bar");
   const supportBox = root.querySelector("#tac-support-box");
   const tagLayer = root.querySelector("#tac-tag-layer");
   const orderBanner = root.querySelector("#tac-order-banner");
+  const opOverlay = root.querySelector("#tac-op-overlay");
+  const opPrompt = root.querySelector("#tac-op-prompt");
+  const opSquadEl = root.querySelector("#tac-op-squad");
+  const opViewBtn = root.querySelector("#tac-op-view-btn");
+  const opRetBtn = root.querySelector("#tac-op-ret-btn");
+
+  if (opViewBtn) {
+    opViewBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      opViewBtn.blur();
+      if (onToggleViewMode) onToggleViewMode();
+    });
+  }
+  if (opRetBtn) {
+    opRetBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      opRetBtn.blur();
+      if (onExitPossession) onExitPossession();
+    });
+  }
 
   if (pauseBtn) {
     pauseBtn.addEventListener("click", (e) => {
@@ -640,7 +862,11 @@ export function createTacticalHud({
   let lastSquadBarDisp = "";
   let lastSupportDisp = "";
   let lastWaveDisp = "";
+  let lastCityKey = "";
+  let lastRamText = "";
+  let lastCityCheckMs = 0;
   let lastTagPoseKey = "";
+  const topbarEl = root.querySelector(".tac-topbar");
   const subwayEl = document.createElement("button");
   subwayEl.className = "tac-subway-tag";
   subwayEl.type = "button";
@@ -683,28 +909,47 @@ export function createTacticalHud({
     tagLayer.innerHTML = "";
     tagLayer.appendChild(subwayEl);
 
+    const mobileGroup = document.createElement("div");
+    mobileGroup.className = "tac-sq-group is-mobile";
+    mobileGroup.innerHTML = `<span class="tac-sq-group-label">机动小队</span>`;
+
+    const aiGroup = document.createElement("div");
+    aiGroup.className = "tac-sq-group";
+    aiGroup.innerHTML = `<span class="tac-sq-group-label">AI掩护</span>`;
+
     for (const sq of states) {
-      const card = document.createElement("button");
-      card.type = "button";
+      const card = document.createElement("div");
+      card.role = "button";
+      card.tabIndex = 0;
       card.className = "tac-squad-card";
       card.style.setProperty("--sq-col", sq.color);
+      card.style.width = sq.isMobile ? "112px" : "94px";
       card.innerHTML = `
         <div class="tac-sq-head">
           ${SQUAD_ICONS[sq.id] || ""}
-          <span class="tac-sq-name">${sq.nameZh}</span>
+          <span class="tac-sq-name">${sq.shortZh || sq.nameZh}</span>
         </div>
         <div class="tac-sq-foot">
-          <span><span class="tac-sq-key">${sq.idx + 1}</span> ${sq.isVehicle ? "装甲车" : `${sq.count}人`}</span>
+          <span><span class="tac-sq-key">${sq.idx + 1}</span> ${sq.isVehicle ? "装甲" : `${sq.count}人`}</span>
           <span class="tac-sq-state" data-role="state">${STATE_ZH[sq.state] || "待命"}</span>
         </div>
         <div class="tac-sq-hp-track"><div class="tac-sq-hp-fill" data-role="hp"></div></div>
+        ${sq.isMobile ? `<button class="tac-fps-btn" type="button" data-possess="${sq.idx}">FPS接管 F${sq.idx + 1}</button>` : `<div class="tac-sq-escort" data-role="escort"></div>`}
       `;
       card.addEventListener("click", (e) => {
+        if (e.target && e.target.closest && e.target.closest("[data-possess]")) return;
         e.stopPropagation();
-        card.blur();
         if (onSelectSquad) onSelectSquad(sq.idx, e.shiftKey);
       });
-      squadRow.appendChild(card);
+      const pBtn = card.querySelector("[data-possess]");
+      if (pBtn) {
+        pBtn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          pBtn.blur();
+          if (onPossessSquad) onPossessSquad(sq.idx, "fps");
+        });
+      }
+      (sq.isMobile ? mobileGroup : aiGroup).appendChild(card);
       cardEls.push(card);
       cardStateEls.push(card.querySelector('[data-role="state"]'));
       cardHpEls.push(card.querySelector('[data-role="hp"]'));
@@ -722,6 +967,9 @@ export function createTacticalHud({
       tagLayer.appendChild(tag);
       tagEls.push(tag);
     }
+
+    squadRow.appendChild(mobileGroup);
+    squadRow.appendChild(aiGroup);
   }
 
   function setActiveSector(id) {
@@ -746,25 +994,107 @@ export function createTacticalHud({
 
   let lastWaveKey = "";
 
-  function update(tacticalUnits, crisisSectors, camera, mode, isAtlas = false, zombieHorde = null) {
+  function update(tacticalUnits, crisisSectors, camera, mode, isAtlas = false, zombieHorde = null, extra = null) {
+    const possessedIdx = extra && Number.isFinite(extra.possessedSquadIdx) ? extra.possessedSquadIdx : -1;
+    const isPossessedOp = mode === "character" && possessedIdx >= 0;
     const isTac = mode === "tactical";
-    const isAction = mode === "drive" || mode === "character" || mode === "taxi";
+    const isAction = mode === "drive" || (mode === "character" && !isPossessedOp) || mode === "taxi";
     root.classList.toggle("is-hidden", isAction);
     if (isAction) return;
 
-    const nextSquadDisp = isTac || mode === "orbit" ? "flex" : "none";
+    if (topbarEl) topbarEl.style.display = isPossessedOp ? "none" : "inline-flex";
+    if (ramPill) ramPill.style.display = isTac && !isPossessedOp ? "inline-flex" : "none";
+    if (cityStrip) cityStrip.style.display = isTac && !isPossessedOp ? "inline-flex" : "none";
+
+    // Operator FPS/TPS Field Overlay
+    if (opOverlay) {
+      opOverlay.classList.toggle("is-show", isPossessedOp);
+      if (isPossessedOp) {
+        const states = tacticalUnits?.getSquadStates?.() || [];
+        const sq = states[possessedIdx];
+        if (opSquadEl && sq) {
+          opSquadEl.textContent = `${sq.nameZh} · HP ${sq.hp}/${sq.hpMax}`;
+        }
+        if (opViewBtn && extra?.viewMode) {
+          opViewBtn.innerHTML = `<kbd>V</kbd> ${extra.viewMode === "fps" ? "FPS" : "TPS"}`;
+        }
+        if (opPrompt && extra?.playerPos && tacticalUnits?.getObjectives) {
+          const obj = tacticalUnits.getObjectives();
+          const px = extra.playerPos.x;
+          const pz = extra.playerPos.z;
+          const dAid = Math.hypot(px - obj.aidStation.x, pz - obj.aidStation.z);
+          const dEvac = Math.hypot(px - obj.evacPoint.x, pz - obj.evacPoint.z);
+          let pText = "";
+          let blocked = false;
+          if (!obj.aidStation.built && dAid <= 14.0) {
+            const pct = Math.round((obj.aidStation.prog / Math.max(0.1, obj.aidStation.dur)) * 100);
+            pText = `按 [E] 建造野战救助站 (${pct}%)`;
+          } else if (!obj.evacPoint.opened && dEvac <= 14.0) {
+            if (obj.evacPoint.zombiesBlocking >= 6) {
+              pText = `撤离点被 ${obj.evacPoint.zombiesBlocking} 只丧尸封锁 · 清剿至 <6 只后按 [E] 开启`;
+              blocked = true;
+            } else {
+              const pct = Math.round((obj.evacPoint.prog / Math.max(0.1, obj.evacPoint.dur)) * 100);
+              pText = `按 [E] 开启平民撤离点 (${pct}%)`;
+            }
+          }
+          opPrompt.textContent = pText;
+          opPrompt.classList.toggle("is-blocked", blocked);
+          opPrompt.classList.toggle("is-show", Boolean(pText));
+        }
+      }
+    }
+
+    const nextSquadDisp = !isPossessedOp && (isTac || mode === "orbit") ? "flex" : "none";
     if (nextSquadDisp !== lastSquadBarDisp) {
       lastSquadBarDisp = nextSquadDisp;
       squadBar.style.display = nextSquadDisp;
     }
-    const nextSupportDisp = isTac ? "block" : "none";
+    const nextSupportDisp = isTac && !isPossessedOp ? "block" : "none";
     if (nextSupportDisp !== lastSupportDisp) {
       lastSupportDisp = nextSupportDisp;
       supportBox.style.display = nextSupportDisp;
     }
     if (wavePill && nextSupportDisp !== lastWaveDisp) {
       lastWaveDisp = nextSupportDisp;
-      wavePill.style.display = isTac ? "inline-flex" : "none";
+      wavePill.style.display = isTac && !isPossessedOp ? "inline-flex" : "none";
+    }
+
+    // Throttled RAM Pill & 5-Sector Live Maneuver Strip (~2 Hz)
+    const nowMs = typeof performance !== "undefined" ? performance.now() : 0;
+    if (nowMs - lastCityCheckMs > 450) {
+      lastCityCheckMs = nowMs;
+      if (ramPill && extra && typeof extra.getMemoryStats === "function") {
+        const ms = extra.getMemoryStats();
+        const ramTxt = `RAM ${ms.jsHeapMB ?? "--"} MB · 区块 ${ms.residentChunks}/${ms.totalChunks}`;
+        if (ramTxt !== lastRamText) {
+          lastRamText = ramTxt;
+          ramPill.textContent = ramTxt;
+        }
+      }
+      if (cityStrip && extra && extra.cityWarSim && typeof extra.cityWarSim.getSectorStates === "function") {
+        const actId = crisisSectors?.getActiveSectorId?.() || "";
+        const sStates = extra.cityWarSim.getSectorStates();
+        let ck = actId;
+        for (const ss of sStates) ck += `|${ss.id}:${ss.zombiePressure}:${ss.aidBuilt ? 1 : 0}:${ss.evacOpened ? 1 : 0}`;
+        if (ck !== lastCityKey) {
+          lastCityKey = ck;
+          cityStrip.innerHTML = "";
+          for (const ss of sStates) {
+            const btn = document.createElement("button");
+            btn.type = "button";
+            btn.className = `tac-sec-chip${ss.id === actId ? " is-active" : ""}`;
+            const shortName = ss.nameZh.slice(0, 2);
+            btn.innerHTML = `<span>${ss.code} ${shortName}</span><span style="color:${ss.zombiePressure > 60 ? "#f87171" : "#fbbf24"}">${ss.zombiePressure}%</span>${ss.aidBuilt ? `<span class="tac-sec-badge aid">救</span>` : ""}${ss.evacOpened ? `<span class="tac-sec-badge evac">撤</span>` : ""}`;
+            btn.addEventListener("click", (e) => {
+              e.stopPropagation();
+              btn.blur();
+              if (onSelectSector) onSelectSector(ss.id);
+            });
+            cityStrip.appendChild(btn);
+          }
+        }
+      }
     }
 
     if (isTac && zombieHorde && typeof zombieHorde.getStats === "function") {
@@ -788,7 +1118,7 @@ export function createTacticalHud({
     let key = "";
     for (let i = 0; i < states.length; i++) {
       const hpPct = states[i].hpMax > 0 ? Math.round((states[i].hp / states[i].hpMax) * 100) : 100;
-      key += `${states[i].selected ? 1 : 0}${states[i].state}${hpPct}`;
+      key += `${states[i].selected ? 1 : 0}${states[i].state}${hpPct}${states[i].escortIdx ?? -1}`;
     }
     if (key !== lastCardKey) {
       lastCardKey = key;
@@ -802,6 +1132,11 @@ export function createTacticalHud({
           const pct = sq.hpMax > 0 ? Math.max(0, Math.min(100, Math.round((sq.hp / sq.hpMax) * 100))) : 100;
           hpEl.style.width = `${pct}%`;
           hpEl.style.background = pct > 55 ? "#34d399" : pct > 25 ? "#fbbf24" : "#f87171";
+        }
+        const escEl = cardEls[i]?.querySelector('[data-role="escort"]');
+        if (escEl) {
+          const labels = ["护卫 A", "护卫 B", "护卫 C"];
+          escEl.textContent = sq.escortIdx >= 0 && sq.escortIdx <= 2 ? labels[sq.escortIdx] : "自由掩护";
         }
         tagEls[i]?.classList.toggle("is-selected", sq.selected);
       }

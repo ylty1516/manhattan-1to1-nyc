@@ -1,23 +1,18 @@
 import * as THREE from "three";
 
 /**
- * Exact 6-Squad `muster.gd` Task Force (`src/world/tacticalUnits.js` — Phase 21 Overhaul)
+ * Asymmetric 7-Squad Task Force (`src/world/tacticalUnits.js` — Phase 24 City War)
  * ----------------------------------------------------------------------------
- * Matches reference `v0.11.0` (`muster.gd` + `models.gd` + `battle.gd`):
- *   [1] 巡警队   (NYPD,    6 officers, #3b82f6, 28m) — frontline control & barricade repair
- *   [2] 医疗组   (EMS,     4 medics,   #14b8a6, 15m) — triage ring + 21s downed-squad revive
- *   [3] 步兵班   (Infantry,8 riflemen, #ecb63e, 34m) — main infantry firepower
- *   [4] M1 坦克  (Abrams,  1 tank,     #f59e0b, 10–39m HE + <10m coaxial .50 cal MG!)
- *   [5] 机动班   (Mobile,  6 rangers,  #a855f7, 32m, 7.8 m/s rapid response)
- *   [6] M2 战车  (Bradley, 1 IFV,      #84cc16, 44m 25mm Bushmaster autocannon + TOW pod)
+ *   [1] 机动 A 队 (Alpha,    4 operators, #a855f7, 8.4 m/s, 1.45× DPS) — Player-possessable (F1)
+ *   [2] 机动 B 队 (Bravo,    4 operators, #06b6d4, 8.2 m/s, 1.40× DPS) — Player-possessable (F2)
+ *   [3] 机动 C 队 (Charlie,  4 operators, #10b981, 8.2 m/s, 1.35× DPS + revive) — Player-possessable (F3)
+ *   [4] AI 巡警队 (NYPD,     6 officers,  #3b82f6, 0.45× DPS) — Escort only
+ *   [5] AI 步兵班 (Infantry, 8 riflemen,  #ecb63e, 0.45× DPS) — Escort only
+ *   [6] AI M1 坦克(Abrams,   1 tank,      #f59e0b, 0.55× DPS + Z artillery) — Escort only
+ *   [7] AI M2 战车(Bradley,  1 IFV,       #84cc16, 0.55× DPS) — Escort only
  *
- * Critical Phase 21 Fixes:
- *   - Dedicated `_unitScl` isolated from tracer/muzzle `_scl` (kills 0.36x shrink bug permanently!)
- *   - Removed squad-glued patrol car / ambulance meshes (zero crushing / wall-whipping)
- *   - Corrected downrange direction `down = (-sin(yaw), -cos(yaw))` & non-overlapping staging
- *   - Larger crisp silhouettes (soldiers 1.68x, armor 1.28x), casualties lie flat, stride sway
- *   - Persistent ground rings + M1 dual 10m/39m range rings + EMS 15m healing/revive ring
- *   - Left-click select, drag box-select, right-click focus-fire, H hold-position, real SFX hooks
+ * ONLY Mobile Squads (0..2) or a possessed FPS operator can build barricades,
+ * plant proximity mines, build Aid Stations, and open Evac Points!
  */
 
 class ModelGeo {
@@ -259,15 +254,18 @@ function buildM2Bradley(mat, unitScale = 1.28) {
   return { root, turret, barrel, flash };
 }
 
-// ---- Build Crisp High-Contrast Soldier (0=NYPD, 1=EMS, 2=Infantry, 3=Mobile Ranger!) ----
+// ---- Build Crisp High-Contrast Soldier (0=NYPD, 1=EMS/Charlie, 2=Infantry, 3=Alpha, 4=Bravo) ----
 function buildSoldierGeometry(role, unitScale = 1.68) {
   const g = new ModelGeo();
-  const armed = role === 0 || role === 2 || role === 3;
-  const cloth = role === 0 ? 0x2a66c4 : role === 1 ? 0xe9f1f7 : role === 3 ? 0x627c4e : 0x9b9256;
-  const gear = role === 0 ? 0x1b2e4b : role === 1 ? 0x2cb5a0 : role === 3 ? 0x4b2f66 : 0x4f523b;
-  const leg = role === 1 ? 0x3b4958 : role === 0 ? 0x193159 : role === 3 ? 0x38432f : 0x525138;
-  const skin = role === 0 ? 0xca936f : role === 1 ? 0xad7551 : 0xc08b69;
-  const badgeHex = role === 0 ? C_BLUE : role === 3 ? C_PURPLE : C_YELLOW;
+  const armed = true;
+  const cloth =
+    role === 0 ? 0x2a66c4 : role === 1 ? 0x10b981 : role === 3 ? 0x5d4f7a : role === 4 ? 0x1f6e7e : 0x9b9256;
+  const gear =
+    role === 0 ? 0x1b2e4b : role === 1 ? 0x065f46 : role === 3 ? 0x4b2f66 : role === 4 ? 0x164e63 : 0x4f523b;
+  const leg =
+    role === 1 ? 0x1e3a34 : role === 0 ? 0x193159 : role === 3 ? 0x342a46 : role === 4 ? 0x1c3542 : 0x525138;
+  const skin = role === 0 ? 0xca936f : role === 1 ? 0xad7551 : role === 4 ? 0xd09e78 : 0xc08b69;
+  const badgeHex = role === 0 ? C_BLUE : role === 3 ? C_PURPLE : role === 4 ? 0x06b6d4 : role === 1 ? 0x10b981 : C_YELLOW;
   const torso = 0.92;
 
   for (const k of [-1, 1]) {
@@ -282,9 +280,10 @@ function buildSoldierGeometry(role, unitScale = 1.68) {
   g.box(0, torso + 0.06, 0, 0.54, 0.12, 0.38, C_BLACK);
   g.box(0, torso + 0.80, 0.03, 0.33, 0.38, 0.33, skin);
   g.box(0, torso + 0.35, 0, 0.54, 0.49, 0.40, gear);
-  g.box(0, torso + 0.35, -0.24, 0.38, 0.48, 0.23, armed ? C_CHARCOAL : C_PALE);
+  g.box(0, torso + 0.35, -0.24, 0.38, 0.48, 0.23, role === 1 ? C_PALE : C_CHARCOAL);
   // High-contrast helmet cap color for instant overhead recognition!
-  g.drum(0, torso + 0.98, 0.02, 0.29, 0.24, role === 1 ? 0xf8fafc : role === 3 ? C_PURPLE : role === 0 ? 0x3b82f6 : 0xeab308, 8, 0.72);
+  const helmHex = role === 1 ? 0x10b981 : role === 3 ? C_PURPLE : role === 4 ? 0x06b6d4 : role === 0 ? 0x3b82f6 : 0xeab308;
+  g.drum(0, torso + 0.98, 0.02, 0.29, 0.24, helmHex, 8, 0.72);
   g.box(0, torso + 0.84, 0.20, 0.35, 0.11, 0.09, C_BLACK);
   if (role === 1) {
     g.box(0, torso + 0.36, -0.37, 0.29, 0.09, 0.06, C_RED);
@@ -402,54 +401,76 @@ export function createTacticalUnitsSystem({
 
   const groundY = (x, z) => (typeof sampleTerrain === "function" ? sampleTerrain(x, z) : 0) + 0.28;
 
-  // Exact 6-Squad `muster.gd` Roster (`idx 0..5`)
+  // Asymmetric 7-Squad Roster:
+  //   0..2: High-weight player-possessable Mobile Squads (Alpha / Bravo / Charlie, 4 operators each)
+  //   3..6: Reduced-weight AI Escort Squads (NYPD / Infantry / M1 / M2)
+  const CHARLIE_IDX = 2;
+  const M1_IDX = 5;
+  const M2_IDX = 6;
   const squads = [
     {
-      idx: 0, id: "nypd", badge: "1 巡警", nameZh: "巡警队", shortZh: "巡警",
-      count: 6, isVehicle: false, canRevive: true, color: "#3b82f6", hex: 0x3b82f6,
-      hp: 400, hpMax: 400, weaponRange: 28, fireCd: 0.25, bleedTimer: 0, reviveProg: 0,
+      idx: 0, id: "mobile_alpha", badge: "1 A队", nameZh: "机动 A 队", shortZh: "A队",
+      count: 4, isVehicle: false, isMobile: true, canRevive: true, canHeal: false, dpsMult: 1.45,
+      color: "#a855f7", hex: 0xa855f7,
+      hp: 460, hpMax: 460, weaponRange: 34, fireCd: 0.18, bleedTimer: 0, reviveProg: 0,
+      x: 0, z: 0, y: 0, yaw: 0, targetX: 0, targetZ: 0, speed: 8.4,
+      escortIdx: -1, pendingBuild: null, holding: false, focusIdx: -1, state: "standby", selected: true,
+    },
+    {
+      idx: 1, id: "mobile_bravo", badge: "2 B队", nameZh: "机动 B 队", shortZh: "B队",
+      count: 4, isVehicle: false, isMobile: true, canRevive: true, canHeal: false, dpsMult: 1.40,
+      color: "#06b6d4", hex: 0x06b6d4,
+      hp: 460, hpMax: 460, weaponRange: 34, fireCd: 0.20, bleedTimer: 0, reviveProg: 0,
+      x: 0, z: 0, y: 0, yaw: 0, targetX: 0, targetZ: 0, speed: 8.2,
+      escortIdx: -1, pendingBuild: null, holding: false, focusIdx: -1, state: "standby", selected: false,
+    },
+    {
+      idx: 2, id: "mobile_charlie", badge: "3 C队", nameZh: "机动 C 队 (救护)", shortZh: "C队",
+      count: 4, isVehicle: false, isMobile: true, canRevive: true, canHeal: true, dpsMult: 1.35,
+      color: "#10b981", hex: 0x10b981,
+      hp: 440, hpMax: 440, weaponRange: 32, fireCd: 0.22, bleedTimer: 0, reviveProg: 0,
+      x: 0, z: 0, y: 0, yaw: 0, targetX: 0, targetZ: 0, speed: 8.2,
+      escortIdx: -1, pendingBuild: null, holding: false, focusIdx: -1, state: "standby", selected: false,
+    },
+    {
+      idx: 3, id: "nypd", badge: "4 巡警", nameZh: "AI 巡警队", shortZh: "巡警",
+      count: 6, isVehicle: false, isMobile: false, canRevive: true, canHeal: false, dpsMult: 0.45,
+      color: "#3b82f6", hex: 0x3b82f6,
+      hp: 380, hpMax: 380, weaponRange: 28, fireCd: 0.34, bleedTimer: 0, reviveProg: 0,
       x: 0, z: 0, y: 0, yaw: 0, targetX: 0, targetZ: 0, speed: 6.4,
-      holding: false, focusIdx: -1, state: "standby", selected: true,
+      escortIdx: -1, pendingBuild: null, holding: false, focusIdx: -1, state: "standby", selected: false,
     },
     {
-      idx: 1, id: "ems", badge: "2 医护", nameZh: "医疗组", shortZh: "医护",
-      count: 4, isVehicle: false, canRevive: false, color: "#14b8a6", hex: 0x14b8a6,
-      hp: 260, hpMax: 260, weaponRange: 0, fireCd: 0, bleedTimer: 0, reviveProg: 0,
-      x: 0, z: 0, y: 0, yaw: 0, targetX: 0, targetZ: 0, speed: 6.8,
-      holding: false, focusIdx: -1, state: "standby", selected: false,
-    },
-    {
-      idx: 2, id: "infantry", badge: "3 步兵", nameZh: "步兵班", shortZh: "步兵",
-      count: 8, isVehicle: false, canRevive: true, color: "#ecb63e", hex: 0xecb63e,
-      hp: 540, hpMax: 540, weaponRange: 34, fireCd: 0.18, bleedTimer: 0, reviveProg: 0,
+      idx: 4, id: "infantry", badge: "5 步兵", nameZh: "AI 步兵班", shortZh: "步兵",
+      count: 8, isVehicle: false, isMobile: false, canRevive: true, canHeal: false, dpsMult: 0.45,
+      color: "#ecb63e", hex: 0xecb63e,
+      hp: 500, hpMax: 500, weaponRange: 32, fireCd: 0.28, bleedTimer: 0, reviveProg: 0,
       x: 0, z: 0, y: 0, yaw: 0, targetX: 0, targetZ: 0, speed: 6.0,
-      holding: false, focusIdx: -1, state: "standby", selected: false,
+      escortIdx: -1, pendingBuild: null, holding: false, focusIdx: -1, state: "standby", selected: false,
     },
     {
-      idx: 3, id: "m1_tank", badge: "4 M1", nameZh: "M1 主战坦克", shortZh: "M1",
-      count: 1, isVehicle: true, canRevive: false, color: "#f59e0b", hex: 0xf59e0b,
-      hp: 900, hpMax: 900, weaponRange: 39, coaxRange: 10, fireCd: 1.2, coaxCd: 0.18,
+      idx: 5, id: "m1_tank", badge: "6 M1", nameZh: "AI M1 坦克", shortZh: "M1",
+      count: 1, isVehicle: true, isMobile: false, canRevive: false, canHeal: false, dpsMult: 0.55,
+      color: "#f59e0b", hex: 0xf59e0b,
+      hp: 860, hpMax: 860, weaponRange: 39, coaxRange: 10, fireCd: 1.5, coaxCd: 0.24,
       bleedTimer: 0, reviveProg: 0,
       x: 0, z: 0, y: 0, yaw: 0, targetX: 0, targetZ: 0, speed: 7.4,
       turretYaw: 0, turretGoalYaw: 0, recoil: 0, flashTimer: 0,
-      holding: false, focusIdx: -1, state: "standby", selected: false,
+      escortIdx: -1, pendingBuild: null, holding: false, focusIdx: -1, state: "standby", selected: false,
     },
     {
-      idx: 4, id: "mobile", badge: "5 机动", nameZh: "机动班", shortZh: "机动",
-      count: 6, isVehicle: false, canRevive: true, color: "#a855f7", hex: 0xa855f7,
-      hp: 420, hpMax: 420, weaponRange: 32, fireCd: 0.20, bleedTimer: 0, reviveProg: 0,
-      x: 0, z: 0, y: 0, yaw: 0, targetX: 0, targetZ: 0, speed: 7.8,
-      holding: false, focusIdx: -1, state: "standby", selected: false,
-    },
-    {
-      idx: 5, id: "m2_bradley", badge: "6 M2", nameZh: "M2 步战车", shortZh: "M2",
-      count: 1, isVehicle: true, canRevive: false, color: "#84cc16", hex: 0x84cc16,
-      hp: 720, hpMax: 720, weaponRange: 44, fireCd: 0.35, bleedTimer: 0, reviveProg: 0,
+      idx: 6, id: "m2_bradley", badge: "7 M2", nameZh: "AI M2 战车", shortZh: "M2",
+      count: 1, isVehicle: true, isMobile: false, canRevive: false, canHeal: false, dpsMult: 0.55,
+      color: "#84cc16", hex: 0x84cc16,
+      hp: 700, hpMax: 700, weaponRange: 44, fireCd: 0.42, bleedTimer: 0, reviveProg: 0,
       x: 0, z: 0, y: 0, yaw: 0, targetX: 0, targetZ: 0, speed: 9.2,
       turretYaw: 0, turretGoalYaw: 0, recoil: 0, flashTimer: 0,
-      holding: false, focusIdx: -1, state: "standby", selected: false,
+      escortIdx: -1, pendingBuild: null, holding: false, focusIdx: -1, state: "standby", selected: false,
     },
   ];
+
+  let possessedSquadIdx = -1;
+  let possessedPose = null;
 
   for (const sq of squads) {
     sq.onHit = (dmg) => {
@@ -457,7 +478,7 @@ export function createTacticalUnitsSystem({
       sq.hp = Math.max(0, sq.hp - dmg);
       dirtySquads = true;
       if (sq.hp <= 0) {
-        if (sq.canRevive && squads[1].hp > 0) {
+        if (sq.canRevive && squads[CHARLIE_IDX].hp > 0) {
           sq.state = "bleeding";
           sq.bleedTimer = 21.0;
           sq.reviveProg = 0;
@@ -474,20 +495,23 @@ export function createTacticalUnitsSystem({
   const chopper = buildChopper(unitMat, 1.12);
   group.add(m1.root, m2.root, chopper.root);
 
-  // 4 Instanced Soldier Meshes (1 DC each: NYPD, EMS, Infantry, Mobile!)
+  // 5 Instanced Soldier Meshes (1 DC each: Alpha 4, Bravo 4, Charlie 4, NYPD 6, Infantry 8!)
+  const alphaGeo = buildSoldierGeometry(3, 1.68);
+  const bravoGeo = buildSoldierGeometry(4, 1.68);
+  const charlieGeo = buildSoldierGeometry(1, 1.68);
   const nypdGeo = buildSoldierGeometry(0, 1.68);
-  const emsGeo = buildSoldierGeometry(1, 1.68);
   const infGeo = buildSoldierGeometry(2, 1.68);
-  const mobGeo = buildSoldierGeometry(3, 1.68);
+  const alphaInst = new THREE.InstancedMesh(alphaGeo, unitMat, 4);
+  const bravoInst = new THREE.InstancedMesh(bravoGeo, unitMat, 4);
+  const charlieInst = new THREE.InstancedMesh(charlieGeo, unitMat, 4);
   const nypdInst = new THREE.InstancedMesh(nypdGeo, unitMat, 6);
-  const emsInst = new THREE.InstancedMesh(emsGeo, unitMat, 4);
   const infInst = new THREE.InstancedMesh(infGeo, unitMat, 8);
-  const mobInst = new THREE.InstancedMesh(mobGeo, unitMat, 6);
+  alphaInst.name = "Squad_MobileAlpha_4"; alphaInst.castShadow = true; alphaInst.frustumCulled = false;
+  bravoInst.name = "Squad_MobileBravo_4"; bravoInst.castShadow = true; bravoInst.frustumCulled = false;
+  charlieInst.name = "Squad_MobileCharlie_4"; charlieInst.castShadow = true; charlieInst.frustumCulled = false;
   nypdInst.name = "Squad_NYPD_6"; nypdInst.castShadow = true; nypdInst.frustumCulled = false;
-  emsInst.name = "Squad_EMS_4"; emsInst.castShadow = true; emsInst.frustumCulled = false;
   infInst.name = "Squad_Infantry_8"; infInst.castShadow = true; infInst.frustumCulled = false;
-  mobInst.name = "Squad_Mobile_6"; mobInst.castShadow = true; mobInst.frustumCulled = false;
-  group.add(nypdInst, emsInst, infInst, mobInst);
+  group.add(alphaInst, bravoInst, charlieInst, nypdInst, infInst);
 
   // Persistent Squad Base Rings + M1 Dual Range Rings (10m orange / 39m amber) + EMS 15m Teal Ring!
   const baseRingGeo = new THREE.RingGeometry(2.6, 3.2, 32);
@@ -581,10 +605,65 @@ export function createTacticalUnitsSystem({
   }));
   let muzzleCursor = 0;
 
-  // Deployable Jersey Barricades
+  // Deployable Jersey Barricades + 1-DC Instanced Proximity Mines + Mobile-Squad-Only Objectives!
   const barrierGeo = buildBarrierGeometry();
   const barricades = [];
   const tacticalBlockers = [];
+
+  const MAX_MINES = 24;
+  const mineGeo = new THREE.CylinderGeometry(0.42, 0.50, 0.16, 10);
+  const mineMat = new THREE.MeshStandardMaterial({
+    color: 0x334155,
+    roughness: 0.45,
+    metalness: 0.55,
+    emissive: new THREE.Color(0xef4444),
+    emissiveIntensity: 0.85,
+  });
+  const mineMesh = new THREE.InstancedMesh(mineGeo, mineMat, MAX_MINES);
+  mineMesh.name = "Tactical_ProximityMines";
+  mineMesh.count = 0;
+  mineMesh.visible = false;
+  mineMesh.frustumCulled = false;
+  group.add(mineMesh);
+  const mines = [];
+
+  // Per-sector Aid Station & Evac Point 3D beacons (2 DCs total, owned strictly by Mobile Squads 0..2!)
+  const aidBeaconGeo = new THREE.RingGeometry(4.4, 5.2, 32);
+  aidBeaconGeo.rotateX(-Math.PI * 0.5);
+  const aidBeaconMat = new THREE.MeshBasicMaterial({
+    color: 0x10b981,
+    transparent: true,
+    opacity: 0.55,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  const aidBeaconMesh = new THREE.Mesh(aidBeaconGeo, aidBeaconMat);
+  aidBeaconMesh.name = "Sector_AidStation_Beacon";
+  aidBeaconMesh.visible = false;
+  aidBeaconMesh.renderOrder = 10;
+  group.add(aidBeaconMesh);
+
+  const evacBeaconGeo = new THREE.RingGeometry(5.6, 6.6, 36);
+  evacBeaconGeo.rotateX(-Math.PI * 0.5);
+  const evacBeaconMat = new THREE.MeshBasicMaterial({
+    color: 0xf59e0b,
+    transparent: true,
+    opacity: 0.55,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  const evacBeaconMesh = new THREE.Mesh(evacBeaconGeo, evacBeaconMat);
+  evacBeaconMesh.name = "Sector_EvacPoint_Beacon";
+  evacBeaconMesh.visible = false;
+  evacBeaconMesh.renderOrder = 10;
+  group.add(evacBeaconMesh);
+
+  const objectives = {
+    aidStation: { x: 0, z: 0, y: 0, built: false, prog: 0, dur: 2.2, radius: 10.0 },
+    evacPoint: { x: 0, z: 0, y: 0, opened: false, prog: 0, dur: 2.5, radius: 10.0, zombiesBlocking: 0 },
+  };
+  let activeSectorId = "";
+  let onObjectiveEventCb = null;
 
   let zombieHorde = null;
   let chopperCenter = { x: 0, z: -400 };
@@ -645,14 +724,15 @@ export function createTacticalUnitsSystem({
     const downX = -Math.sin(yaw), downZ = -Math.cos(yaw);
     const rightX = Math.cos(yaw), rightZ = -Math.sin(yaw);
 
-    // Spacious, non-overlapping combined-arms formation facing incoming zombies (`+down`)!
+    // Spacious, non-overlapping 7-squad combined-arms formation facing incoming zombies (`+down`)!
     const layouts = [
-      { d: 9.0,  r: -4.2 },  // 0 NYPD (front-left)
-      { d: -9.5, r: 4.5 },   // 1 EMS  (rear-right near medical tents)
-      { d: 10.5, r: 3.8 },   // 2 Infantry (front-right)
-      { d: -0.5, r: 1.8 },   // 3 M1 Abrams Tank (center-lane main firing line!)
-      { d: 2.0,  r: -5.2 },  // 4 Mobile Rangers (mid-left flank)
-      { d: -8.0, r: -3.8 },  // 5 M2 Bradley IFV (support-left, well clear of barricades!)
+      { d: 6.5,  r: -4.8 },  // 0 Mobile Alpha (front-left)
+      { d: 7.5,  r: 4.4 },   // 1 Mobile Bravo (front-right)
+      { d: -8.5, r: 4.8 },   // 2 Mobile Charlie (medic-ranger near triage/aid station)
+      { d: 11.2, r: -1.8 },  // 3 AI NYPD (front escort screen)
+      { d: 11.5, r: 2.4 },   // 4 AI Infantry (front-right escort screen)
+      { d: -0.5, r: 1.5 },   // 5 AI M1 Abrams Tank (center-lane armor)
+      { d: -8.0, r: -4.2 },  // 6 AI M2 Bradley IFV (support-left armor)
     ];
 
     for (let i = 0; i < squads.length; i++) {
@@ -672,6 +752,8 @@ export function createTacticalUnitsSystem({
       sq.reviveProg = 0;
       sq.holding = false;
       sq.focusIdx = -1;
+      sq.escortIdx = -1;
+      sq.pendingBuild = null;
       sq.fireCd = 0.3 + i * 0.08;
       if (sq.isVehicle) {
         sq.turretYaw = sq.yaw;
@@ -683,6 +765,33 @@ export function createTacticalUnitsSystem({
       sq.state = "standby";
       sq.selected = i === 0;
     }
+
+    // Place Aid Station (near triage tents) & Evac Point (near helipad/rear avenue)
+    activeSectorId = sector.id || "";
+    const tentOff = sector.tents && sector.tents[0] ? sector.tents[0] : { ox: -16, oz: -14 };
+    const aidSafe = nudgeOutOfBuilding(sx + tentOff.ox * 0.72, sz + tentOff.oz * 0.72, 2.2);
+    objectives.aidStation.x = aidSafe.x;
+    objectives.aidStation.z = aidSafe.z;
+    objectives.aidStation.y = groundY(aidSafe.x, aidSafe.z);
+    objectives.aidStation.built = false;
+    objectives.aidStation.prog = 0;
+
+    const evacOff = sector.helipad ? sector.helipad : { ox: -18, oz: 14 };
+    const evacSafe = nudgeOutOfBuilding(sx + evacOff.ox * 0.78, sz + evacOff.oz * 0.78, 2.5);
+    objectives.evacPoint.x = evacSafe.x;
+    objectives.evacPoint.z = evacSafe.z;
+    objectives.evacPoint.y = groundY(evacSafe.x, evacSafe.z);
+    objectives.evacPoint.opened = false;
+    objectives.evacPoint.prog = 0;
+    objectives.evacPoint.zombiesBlocking = 0;
+
+    aidBeaconMesh.visible = true;
+    aidBeaconMesh.position.set(objectives.aidStation.x, objectives.aidStation.y + 0.16, objectives.aidStation.z);
+    evacBeaconMesh.visible = true;
+    evacBeaconMesh.position.set(objectives.evacPoint.x, objectives.evacPoint.y + 0.16, objectives.evacPoint.z);
+
+    possessedSquadIdx = -1;
+    possessedPose = null;
     chopperCenter = { x: sx, z: sz };
     chopperTarget = null;
     wpRing.visible = false;
@@ -733,6 +842,8 @@ export function createTacticalUnitsSystem({
       sq.targetZ = safe.z;
       sq.holding = false;
       sq.focusIdx = -1;
+      sq.escortIdx = -1;
+      sq.pendingBuild = null;
       sq.state = "moving";
       slot++;
     }
@@ -821,11 +932,11 @@ export function createTacticalUnitsSystem({
     if (zombieHorde && typeof zombieHorde.applyBlastDamage === "function") {
       zombieHorde.applyBlastDamage(sh.tx, sh.tz, 9.5, 220);
     }
-    if (squads[3].hp > 0 && squads[3].state === "firing") squads[3].state = "standby";
+    if (squads[M1_IDX].hp > 0 && squads[M1_IDX].state === "firing") squads[M1_IDX].state = "standby";
   }
 
   function fireTankArtillery(wx, wy, wz, hitBuilding = false) {
-    const tank = squads[3];
+    const tank = squads[M1_IDX];
     const targetY = Number.isFinite(wy) ? wy : groundY(wx, wz);
     const dx = wx - tank.x, dz = wz - tank.z;
     const goalYaw = Math.atan2(dx, dz);
@@ -864,6 +975,162 @@ export function createTacticalUnitsSystem({
     return rec;
   }
 
+  function plantMine(wx, wz) {
+    if (mines.length >= MAX_MINES) mines.shift();
+    const my = groundY(wx, wz) + 0.08;
+    const rec = { x: wx, y: my, z: wz, armed: true, triggerR: 3.8, blastR: 7.5, dmg: 280 };
+    mines.push(rec);
+    dirtySquads = true;
+    return rec;
+  }
+
+  function clearMines() {
+    mines.length = 0;
+    mineMesh.count = 0;
+    mineMesh.visible = false;
+  }
+
+  function clearBarricades() {
+    for (let i = barricades.length - 1; i >= 0; i--) {
+      const b = barricades[i];
+      if (b.mesh) group.remove(b.mesh);
+      const bi = tacticalBlockers.indexOf(b);
+      if (bi !== -1) tacticalBlockers.splice(bi, 1);
+    }
+    barricades.length = 0;
+  }
+
+  function assignEscortTarget(aiIdx, mobileIdx) {
+    if (aiIdx < 3 || aiIdx >= squads.length) return false;
+    if (mobileIdx < 0 || mobileIdx > 2) {
+      squads[aiIdx].escortIdx = -1;
+      return true;
+    }
+    squads[aiIdx].escortIdx = mobileIdx;
+    squads[aiIdx].holding = false;
+    squads[aiIdx].state = "escorting";
+    return true;
+  }
+
+  function setPossessedSquad(idx, pose = null) {
+    if (idx < 0 || idx > 2) {
+      possessedSquadIdx = -1;
+      possessedPose = null;
+      dirtySquads = true;
+      return -1;
+    }
+    possessedSquadIdx = idx;
+    if (pose && Number.isFinite(pose.x) && Number.isFinite(pose.z)) {
+      possessedPose = { x: pose.x, z: pose.z, yaw: Number.isFinite(pose.yaw) ? pose.yaw : squads[idx].yaw };
+      const sq = squads[idx];
+      sq.x = pose.x;
+      sq.z = pose.z;
+      sq.y = groundY(sq.x, sq.z);
+      sq.yaw = possessedPose.yaw;
+      sq.targetX = sq.x;
+      sq.targetZ = sq.z;
+    }
+    dirtySquads = true;
+    return possessedSquadIdx;
+  }
+
+  function dispatchMobileBuild(kind, wx, wz, headingRad = -0.504) {
+    // Strictly dispatch ONLY Mobile Squads (0..2)!
+    let chosen = null;
+    let bestD = Infinity;
+    for (let i = 0; i <= 2; i++) {
+      const sq = squads[i];
+      if (sq.hp <= 0) continue;
+      const d = Math.hypot(sq.x - wx, sq.z - wz) - (sq.selected ? 18 : 0);
+      if (d < bestD) { bestD = d; chosen = sq; }
+    }
+    if (!chosen) return null;
+    const safe = nudgeOutOfBuilding(wx, wz, 1.8);
+    chosen.targetX = safe.x;
+    chosen.targetZ = safe.z;
+    chosen.holding = false;
+    chosen.pendingBuild = { kind: kind === "mine" ? "mine" : "barricade", x: safe.x, z: safe.z, headingRad };
+    chosen.state = "moving";
+    wpRing.position.set(safe.x, groundY(safe.x, safe.z) + 0.2, safe.z);
+    wpRing.material.color.setHex(kind === "mine" ? 0xef4444 : 0xa855f7);
+    wpRing.visible = true;
+    wpTimer = 1.6;
+    return chosen.idx;
+  }
+
+  function interactObjective(wx, wz) {
+    const dAid = Math.hypot(wx - objectives.aidStation.x, wz - objectives.aidStation.z);
+    if (!objectives.aidStation.built && dAid <= objectives.aidStation.radius + 3.0) {
+      objectives.aidStation.prog = Math.min(objectives.aidStation.dur, objectives.aidStation.prog + 0.95);
+      if (objectives.aidStation.prog >= objectives.aidStation.dur) {
+        objectives.aidStation.built = true;
+        if (onObjectiveEventCb) onObjectiveEventCb({ kind: "aid_built", sectorId: activeSectorId });
+      }
+      return { kind: "aid_station", built: objectives.aidStation.built, prog: +(objectives.aidStation.prog / objectives.aidStation.dur).toFixed(2) };
+    }
+    const dEvac = Math.hypot(wx - objectives.evacPoint.x, wz - objectives.evacPoint.z);
+    if (!objectives.evacPoint.opened && dEvac <= objectives.evacPoint.radius + 3.0) {
+      const zNear = zombieHorde?.countZombiesNear ? zombieHorde.countZombiesNear(objectives.evacPoint.x, objectives.evacPoint.z, 12.0) : 0;
+      objectives.evacPoint.zombiesBlocking = zNear;
+      if (zNear >= 6) {
+        return { kind: "evac_blocked", zombiesBlocking: zNear };
+      }
+      objectives.evacPoint.prog = Math.min(objectives.evacPoint.dur, objectives.evacPoint.prog + 1.05);
+      if (objectives.evacPoint.prog >= objectives.evacPoint.dur) {
+        objectives.evacPoint.opened = true;
+        if (onObjectiveEventCb) onObjectiveEventCb({ kind: "evac_opened", sectorId: activeSectorId });
+      }
+      return { kind: "evac_point", opened: objectives.evacPoint.opened, prog: +(objectives.evacPoint.prog / objectives.evacPoint.dur).toFixed(2) };
+    }
+    return null;
+  }
+
+  function getObjectives() {
+    return {
+      sectorId: activeSectorId,
+      aidStation: { ...objectives.aidStation },
+      evacPoint: { ...objectives.evacPoint },
+    };
+  }
+
+  function setObjectivesState(st) {
+    if (!st) return;
+    if (st.aidBuilt !== undefined) {
+      objectives.aidStation.built = Boolean(st.aidBuilt);
+      objectives.aidStation.prog = objectives.aidStation.built ? objectives.aidStation.dur : 0;
+    }
+    if (st.evacOpened !== undefined) {
+      objectives.evacPoint.opened = Boolean(st.evacOpened);
+      objectives.evacPoint.prog = objectives.evacPoint.opened ? objectives.evacPoint.dur : 0;
+    }
+  }
+
+  function exportSectorConstructs() {
+    return {
+      barricades: barricades.filter((b) => b.hp > 0).map((b) => ({ x: b.x, z: b.z, rotY: b.rotY, hp: b.hp })),
+      mines: mines.map((m) => ({ x: m.x, z: m.z })),
+      aidBuilt: objectives.aidStation.built,
+      evacOpened: objectives.evacPoint.opened,
+    };
+  }
+
+  function importSectorConstructs(data) {
+    clearBarricades();
+    clearMines();
+    if (!data) return;
+    if (Array.isArray(data.barricades)) {
+      for (const b of data.barricades) {
+        const rec = deployBarricade(b.x, b.z, b.rotY ?? -0.504);
+        rec.hp = Number.isFinite(b.hp) ? b.hp : 320;
+      }
+    }
+    if (Array.isArray(data.mines)) {
+      for (const m of data.mines) plantMine(m.x, m.z);
+    }
+    setObjectivesState({ aidBuilt: Boolean(data.aidBuilt), evacOpened: Boolean(data.evacOpened) });
+    dirtySquads = true;
+  }
+
   function clearObstacleAt(wx, wz) {
     let clearedRubble = 0, clearedCraters = 0, clearedBarricades = 0;
     if (buildingDestruction && typeof buildingDestruction.clearRubbleAt === "function") {
@@ -893,17 +1160,24 @@ export function createTacticalUnitsSystem({
   }
 
   // STRICTLY uses `_unitScl.set(1, 1, 1)` — immune to tracer/muzzle scaling contamination!
-  function syncSquadInst(inst, sq, elapsed, offsets) {
-    const moving = sq.state === "moving";
+  function syncSquadInst(inst, sq, elapsed, offsets, isPossessed = false) {
+    const moving = sq.state === "moving" || sq.state === "escorting";
     const aliveCount = sq.hp > 0 ? Math.max(1, Math.ceil((sq.hp / sq.hpMax) * sq.count)) : 0;
     for (let i = 0; i < sq.count; i++) {
-      const o = offsets[i];
+      // Hide slot 0 (camera avatar) when possessed in FPS/TPS while 3 squadmates cover in wedge!
+      if (isPossessed && i === 0) {
+        _pos.set(sq.x, -999, sq.z);
+        _unitScl.set(0, 0, 0);
+        _quat.identity();
+        inst.setMatrixAt(i, _mat.compose(_pos, _quat, _unitScl));
+        continue;
+      }
+      const o = isPossessed ? WEDGE_FOLLOW[i - 1] || offsets[i] : offsets[i];
       const cy = Math.cos(sq.yaw), sy = Math.sin(sq.yaw);
       const px = sq.x + o[0] * cy + o[1] * sy;
       const pz = sq.z - o[0] * sy + o[1] * cy;
       _unitScl.set(1, 1, 1);
       if (i >= aliveCount) {
-        // Casualties lie flat on the asphalt instead of standing frozen!
         _pos.set(px, groundY(px, pz) + 0.22, pz);
         _euler.set(Math.PI * 0.5, sq.yaw + i * 0.6, 0);
       } else {
@@ -918,21 +1192,48 @@ export function createTacticalUnitsSystem({
     inst.instanceMatrix.needsUpdate = true;
   }
 
+  const OFF_4 = [[-1.6, -1.2], [1.6, -1.2], [-1.6, 1.2], [1.6, 1.2]];
+  // Wide flanking wing kept clear of the 4.2m TPS over-the-shoulder camera arm!
+  const WEDGE_FOLLOW = [[-3.8, -0.8], [3.8, -0.8], [-5.2, -3.6]];
   const OFF_NYPD = [[-1.8, -1.2], [0, -1.2], [1.8, -1.2], [-1.8, 1.2], [0, 1.2], [1.8, 1.2]];
-  const OFF_EMS = [[-1.3, -1.1], [1.3, -1.1], [-1.3, 1.2], [1.3, 1.2]];
   const OFF_INF = [[-2.5, -1.4], [-0.85, -1.4], [0.85, -1.4], [2.5, -1.4], [-2.5, 1.1], [-0.85, 1.1], [0.85, 1.1], [2.5, 1.1]];
-  const OFF_MOB = [[-1.9, -1.2], [0, -1.2], [1.9, -1.2], [-1.9, 1.2], [0, 1.2], [1.9, 1.2]];
   let dirtySquads = true;
 
   function syncVisuals(dt, elapsed, nightFactor = 0, camera = null) {
-    if (dirtySquads || squads[0].state === "moving") syncSquadInst(nypdInst, squads[0], elapsed, OFF_NYPD);
-    if (dirtySquads || squads[1].state === "moving") syncSquadInst(emsInst, squads[1], elapsed, OFF_EMS);
-    if (dirtySquads || squads[2].state === "moving") syncSquadInst(infInst, squads[2], elapsed, OFF_INF);
-    if (dirtySquads || squads[4].state === "moving") syncSquadInst(mobInst, squads[4], elapsed, OFF_MOB);
+    if (dirtySquads || squads[0].state === "moving" || possessedSquadIdx === 0) syncSquadInst(alphaInst, squads[0], elapsed, OFF_4, possessedSquadIdx === 0);
+    if (dirtySquads || squads[1].state === "moving" || possessedSquadIdx === 1) syncSquadInst(bravoInst, squads[1], elapsed, OFF_4, possessedSquadIdx === 1);
+    if (dirtySquads || squads[2].state === "moving" || possessedSquadIdx === 2) syncSquadInst(charlieInst, squads[2], elapsed, OFF_4, possessedSquadIdx === 2);
+    if (dirtySquads || squads[3].state === "moving" || squads[3].state === "escorting") syncSquadInst(nypdInst, squads[3], elapsed, OFF_NYPD, false);
+    if (dirtySquads || squads[4].state === "moving" || squads[4].state === "escorting") syncSquadInst(infInst, squads[4], elapsed, OFF_INF, false);
     dirtySquads = false;
 
-    // M1 Abrams (squads[3])
-    const tk = squads[3];
+    // Proximity Mines 1-DC InstancedMesh
+    mineMesh.count = mines.length;
+    mineMesh.visible = mines.length > 0;
+    if (mines.length > 0) {
+      for (let i = 0; i < mines.length; i++) {
+        const m = mines[i];
+        _pos.set(m.x, m.y, m.z);
+        _quat.identity();
+        _fxScl.set(1, 1, 1);
+        mineMesh.setMatrixAt(i, _mat.compose(_pos, _quat, _fxScl));
+      }
+      mineMesh.instanceMatrix.needsUpdate = true;
+      mineMat.emissiveIntensity = 0.45 + 0.55 * (0.5 + 0.5 * Math.sin(elapsed * 8.0));
+    }
+
+    // Objective Beacons pulse (Aid Station emerald/green, Evac Point amber -> bright cyan-green when opened!)
+    if (aidBeaconMesh.visible) {
+      aidBeaconMat.color.setHex(objectives.aidStation.built ? 0x22c55e : 0x10b981);
+      aidBeaconMat.opacity = objectives.aidStation.built ? 0.85 : 0.45 + 0.25 * Math.sin(elapsed * 4.0);
+    }
+    if (evacBeaconMesh.visible) {
+      evacBeaconMat.color.setHex(objectives.evacPoint.opened ? 0x38bdf8 : objectives.evacPoint.zombiesBlocking >= 6 ? 0xef4444 : 0xf59e0b);
+      evacBeaconMat.opacity = objectives.evacPoint.opened ? 0.88 : 0.45 + 0.25 * Math.sin(elapsed * 4.5);
+    }
+
+    // M1 Abrams (squads[M1_IDX])
+    const tk = squads[M1_IDX];
     m1.root.position.set(tk.x, tk.y, tk.z);
     m1.root.rotation.y = tk.yaw;
     m1.turret.rotation.y = tk.turretYaw - tk.yaw;
@@ -946,8 +1247,8 @@ export function createTacticalUnitsSystem({
       m1.flash.visible = false;
     }
 
-    // M2 Bradley (squads[5])
-    const br = squads[5];
+    // M2 Bradley (squads[M2_IDX])
+    const br = squads[M2_IDX];
     m2.root.position.set(br.x, br.y, br.z);
     m2.root.rotation.y = br.yaw;
     m2.turret.rotation.y = br.turretYaw - br.yaw;
@@ -963,15 +1264,15 @@ export function createTacticalUnitsSystem({
       }
     }
 
-    // Persistent ground rings + M1 dual range rings + EMS 15m heal ring
+    // Persistent ground rings + M1 dual range rings + Charlie 15m heal ring
     for (let i = 0; i < squads.length; i++) {
       const sq = squads[i];
       const ring = selRings[i];
-      ring.visible = sq.hp > 0 || sq.state === "bleeding";
+      ring.visible = (sq.hp > 0 || sq.state === "bleeding") && possessedSquadIdx !== i;
       ring.position.set(sq.x, sq.y + 0.16, sq.z);
-      ring.material.opacity = sq.selected ? 0.96 : 0.36;
+      ring.material.opacity = sq.selected ? 0.96 : sq.isMobile ? 0.56 : 0.32;
       const pulse = sq.selected ? 1.0 + 0.05 * Math.sin(elapsed * 5.0 + i) : 1.0;
-      ring.scale.setScalar((sq.isVehicle ? 1.62 : 1.32) * pulse);
+      ring.scale.setScalar((sq.isVehicle ? 1.62 : sq.isMobile ? 1.42 : 1.24) * pulse);
     }
     m1CoaxRing.visible = tk.selected && tk.hp > 0;
     m1MainRing.visible = tk.selected && tk.hp > 0;
@@ -979,9 +1280,9 @@ export function createTacticalUnitsSystem({
       m1CoaxRing.position.set(tk.x, tk.y + 0.14, tk.z);
       m1MainRing.position.set(tk.x, tk.y + 0.12, tk.z);
     }
-    const ems = squads[1];
-    emsHealRing.visible = ems.selected && ems.hp > 0;
-    if (emsHealRing.visible) emsHealRing.position.set(ems.x, ems.y + 0.14, ems.z);
+    const ch = squads[CHARLIE_IDX];
+    emsHealRing.visible = ch.selected && ch.hp > 0;
+    if (emsHealRing.visible) emsHealRing.position.set(ch.x, ch.y + 0.14, ch.z);
 
     // UH-60 Black Hawk patrol orbit — stay on far overwatch arc away from camera lens so it NEVER occludes squads
     if (chopperTimer > 0) {
@@ -1074,13 +1375,30 @@ export function createTacticalUnitsSystem({
       if (sq.fireCd > 0) sq.fireCd = Math.max(0, sq.fireCd - safeDt);
       if (sq.coaxCd > 0) sq.coaxCd = Math.max(0, sq.coaxCd - safeDt);
 
+      // AI Escort follow target (~10m offset behind/beside Mobile Squad)
+      if (!sq.isMobile && sq.escortIdx >= 0 && sq.escortIdx <= 2 && squads[sq.escortIdx].hp > 0) {
+        const leader = squads[sq.escortIdx];
+        const ang = (sq.idx - 3) * 1.15 + 1.8;
+        sq.targetX = leader.x + Math.cos(ang) * 10.0;
+        sq.targetZ = leader.z + Math.sin(ang) * 10.0;
+        sq.holding = false;
+      }
+
       const dx = sq.targetX - sq.x;
       const dz = sq.targetZ - sq.z;
       const dist = Math.hypot(dx, dz);
       let isMoving = false;
-      if (!sq.holding && dist > 0.6) {
+      if (possessedSquadIdx === i && possessedPose) {
+        sq.x = possessedPose.x;
+        sq.z = possessedPose.z;
+        sq.y = groundY(sq.x, sq.z);
+        sq.yaw = possessedPose.yaw;
+        sq.targetX = sq.x;
+        sq.targetZ = sq.z;
+        sq.state = "possessed";
+      } else if (!sq.holding && dist > 0.6) {
         isMoving = true;
-        sq.state = "moving";
+        sq.state = sq.escortIdx >= 0 ? "escorting" : "moving";
         const cr = roadCraters?.sampleCraterAt?.(sq.x, sq.z);
         const spd = cr?.slowdown ? sq.speed * cr.slowdown : sq.speed;
         const step = Math.min(dist, spd * safeDt);
@@ -1103,19 +1421,28 @@ export function createTacticalUnitsSystem({
         sq.yaw += diff * Math.min(1, safeDt * 6.5);
         sq.y = groundY(sq.x, sq.z);
         if (sq.isVehicle && sq.flashTimer <= 0) sq.turretGoalYaw = sq.yaw;
-      } else if (sq.state === "moving") {
+      } else if (sq.state === "moving" || sq.state === "escorting") {
         sq.state = sq.holding ? "holding" : "standby";
       }
 
-      // EMS 15m healing + 21s downed-squad revive
-      if (sq.id === "ems") {
-        let activeCare = false;
+      // Mobile Squad pending build execution on arrival!
+      if (sq.isMobile && sq.pendingBuild) {
+        const bd = Math.hypot(sq.x - sq.pendingBuild.x, sq.z - sq.pendingBuild.z);
+        if (bd <= 5.5) {
+          const pb = sq.pendingBuild;
+          sq.pendingBuild = null;
+          if (pb.kind === "mine") plantMine(pb.x, pb.z);
+          else deployBarricade(pb.x, pb.z, pb.headingRad);
+        }
+      }
+
+      // Charlie Mobile Squad (canHeal) heals + revives nearby allies in 15m (AND still fires rifle!)
+      if (sq.canHeal) {
         for (const other of squads) {
           if (other === sq || other.state === "down") continue;
           const d = Math.hypot(other.x - sq.x, other.z - sq.z);
           if (other.state === "bleeding" && d <= 9.5) {
             other.reviveProg += safeDt;
-            activeCare = true;
             if (other.reviveProg >= 3.0) {
               other.hp = Math.round(other.hpMax * 0.45);
               other.state = "standby";
@@ -1124,59 +1451,58 @@ export function createTacticalUnitsSystem({
               dirtySquads = true;
             }
           } else if (other.hp > 0 && other.hp < other.hpMax && d <= 15.0) {
-            other.hp = Math.min(other.hpMax, other.hp + 20.0 * safeDt);
-            activeCare = true;
+            other.hp = Math.min(other.hpMax, other.hp + 16.0 * safeDt);
           }
         }
-        if (!isMoving && !sq.holding) sq.state = activeCare ? "healing" : "standby";
-      } else if (zombieHorde && sq.weaponRange > 0) {
+      }
+
+      if (zombieHorde && sq.weaponRange > 0) {
         const tgt = zombieHorde.queryNearestTarget(sq.x, sq.z, sq.weaponRange, sq.id === "m1_tank");
         if (tgt) {
           const aimYaw = Math.atan2(tgt.x - sq.x, tgt.z - sq.z);
           if (sq.isVehicle) {
             sq.turretGoalYaw = aimYaw;
-          } else if (!isMoving) {
+          } else if (!isMoving && possessedSquadIdx !== i) {
             let diff = aimYaw - sq.yaw;
             while (diff > Math.PI) diff -= Math.PI * 2;
             while (diff < -Math.PI) diff += Math.PI * 2;
             sq.yaw += diff * Math.min(1, safeDt * 6.5);
             dirtySquads = true;
           }
-          if (!isMoving && !sq.holding) sq.state = "firing";
+          if (!isMoving && !sq.holding && possessedSquadIdx !== i) sq.state = "firing";
 
+          const mult = sq.dpsMult || 1.0;
           if (sq.id === "m1_tank") {
             if (tgt.dist < sq.coaxRange) {
-              // Coaxial .50 cal MG close defense inside orange 10m circle!
               if (sq.coaxCd <= 0) {
-                sq.coaxCd = 0.18;
+                sq.coaxCd = 0.24;
                 const sx = sq.x + Math.sin(sq.turretYaw) * 2.8;
                 const sz = sq.z + Math.cos(sq.turretYaw) * 2.8;
                 spawnTracer(sx, sq.y + 2.4, sz, tgt.x, tgt.y, tgt.z, 0xf97316, 0.10);
                 emitSfx("rifle", nowSec, 22);
-                zombieHorde.damageZombie(tgt.idx, 24, (tgt.x - sq.x) * 0.04, (tgt.z - sq.z) * 0.04);
+                zombieHorde.damageZombie(tgt.idx, 24 * mult, (tgt.x - sq.x) * 0.04, (tgt.z - sq.z) * 0.04);
               }
             } else if (sq.fireCd <= 0 && activeShells.length < 2) {
-              sq.fireCd = 3.6;
+              sq.fireCd = 4.2;
               fireTankArtillery(tgt.x, tgt.y - 0.8, tgt.z, false);
             }
           } else if (sq.id === "m2_bradley" && sq.fireCd <= 0) {
-            sq.fireCd = 0.24;
+            sq.fireCd = 0.34;
             sq.recoil = 0.65;
             sq.flashTimer = 0.09;
             const sx = sq.x + Math.sin(sq.turretYaw) * 4.2;
             const sz = sq.z + Math.cos(sq.turretYaw) * 4.2;
             spawnTracer(sx, sq.y + 3.0, sz, tgt.x, tgt.y, tgt.z, 0xfbbf24, 0.14);
             emitSfx("shotgun", nowSec, 26);
-            zombieHorde.damageZombie(tgt.idx, 38, (tgt.x - sq.x) * 0.05, (tgt.z - sq.z) * 0.05);
+            zombieHorde.damageZombie(tgt.idx, 36 * mult, (tgt.x - sq.x) * 0.05, (tgt.z - sq.z) * 0.05);
           } else if (sq.fireCd <= 0) {
-            const isMobile = sq.id === "mobile";
-            const isInf = sq.id === "infantry";
-            sq.fireCd = isMobile ? 0.22 : isInf ? 0.26 : 0.34;
+            sq.fireCd = sq.isMobile ? 0.19 : sq.id === "infantry" ? 0.34 : 0.40;
             const spreadX = (Math.random() - 0.5) * 1.4;
             const spreadZ = (Math.random() - 0.5) * 1.4;
-            spawnTracer(sq.x + spreadX, sq.y + 2.3, sq.z + spreadZ, tgt.x, tgt.y, tgt.z, isMobile ? 0xd8b4fe : 0xffe08a, 0.11);
+            const tHex = sq.isMobile ? sq.hex : 0xffe08a;
+            spawnTracer(sq.x + spreadX, sq.y + 2.3, sq.z + spreadZ, tgt.x, tgt.y, tgt.z, tHex, 0.11);
             emitSfx(sq.id === "nypd" ? "pistol" : "rifle", nowSec, 28);
-            zombieHorde.damageZombie(tgt.idx, isInf ? 28 : isMobile ? 25 : 22, (tgt.x - sq.x) * 0.04, (tgt.z - sq.z) * 0.04);
+            zombieHorde.damageZombie(tgt.idx, 24 * mult, (tgt.x - sq.x) * 0.04, (tgt.z - sq.z) * 0.04);
           }
         } else if (!isMoving && sq.state === "firing") {
           sq.state = sq.holding ? "holding" : "standby";
@@ -1188,6 +1514,66 @@ export function createTacticalUnitsSystem({
         while (tDiff > Math.PI) tDiff -= Math.PI * 2;
         while (tDiff < -Math.PI) tDiff += Math.PI * 2;
         sq.turretYaw += tDiff * Math.min(1, safeDt * 7.5);
+      }
+    }
+
+    // Proximity Mines detonation check (trigger < 3.8m -> 7.5m blast, 280 dmg!)
+    if (mines.length > 0 && zombieHorde) {
+      for (let i = mines.length - 1; i >= 0; i--) {
+        const m = mines[i];
+        const nearZ = zombieHorde.queryNearestTarget(m.x, m.z, m.triggerR, false);
+        if (nearZ) {
+          mines.splice(i, 1);
+          if (typeof zombieHorde.applyBlastDamage === "function") {
+            zombieHorde.applyBlastDamage(m.x, m.z, m.blastR, m.dmg);
+          }
+          if (roadCraters && typeof roadCraters.addCrater === "function") {
+            roadCraters.addCrater(m.x, m.z, 2.2);
+          }
+          if (buildingDestruction && typeof buildingDestruction.triggerBlastFlash === "function") {
+            buildingDestruction.triggerBlastFlash(m.x, m.y + 0.8, m.z, 48.0, 52.0, 0.28);
+          }
+          emitSfx("rpg_boom", nowSec, 20);
+        }
+      }
+    }
+
+    // Mobile-Squad-ONLY Aid Station & Evac Point progression (AI Escorts 3..6 CANNOT build/open!)
+    let mobileAtAid = false;
+    let mobileAtEvac = false;
+    for (let i = 0; i <= 2; i++) {
+      const sq = squads[i];
+      if (sq.hp <= 0) continue;
+      if (Math.hypot(sq.x - objectives.aidStation.x, sq.z - objectives.aidStation.z) <= objectives.aidStation.radius) {
+        mobileAtAid = true;
+      }
+      if (Math.hypot(sq.x - objectives.evacPoint.x, sq.z - objectives.evacPoint.z) <= objectives.evacPoint.radius) {
+        mobileAtEvac = true;
+      }
+    }
+    if (!objectives.aidStation.built && mobileAtAid) {
+      objectives.aidStation.prog = Math.min(objectives.aidStation.dur, objectives.aidStation.prog + safeDt);
+      if (objectives.aidStation.prog >= objectives.aidStation.dur) {
+        objectives.aidStation.built = true;
+        if (onObjectiveEventCb) onObjectiveEventCb({ kind: "aid_built", sectorId: activeSectorId });
+      }
+    }
+    if (objectives.aidStation.built) {
+      for (const sq of squads) {
+        if (sq.hp > 0 && sq.hp < sq.hpMax && Math.hypot(sq.x - objectives.aidStation.x, sq.z - objectives.aidStation.z) <= 16.0) {
+          sq.hp = Math.min(sq.hpMax, sq.hp + 14.0 * safeDt);
+        }
+      }
+    }
+    const zBlock = zombieHorde?.countZombiesNear
+      ? zombieHorde.countZombiesNear(objectives.evacPoint.x, objectives.evacPoint.z, 12.0)
+      : 0;
+    objectives.evacPoint.zombiesBlocking = zBlock;
+    if (!objectives.evacPoint.opened && mobileAtEvac && zBlock < 6) {
+      objectives.evacPoint.prog = Math.min(objectives.evacPoint.dur, objectives.evacPoint.prog + safeDt);
+      if (objectives.evacPoint.prog >= objectives.evacPoint.dur) {
+        objectives.evacPoint.opened = true;
+        if (onObjectiveEventCb) onObjectiveEventCb({ kind: "evac_opened", sectorId: activeSectorId });
       }
     }
 
@@ -1251,6 +1637,10 @@ export function createTacticalUnitsSystem({
       shortZh: sq.shortZh,
       count: sq.count,
       isVehicle: sq.isVehicle,
+      isMobile: Boolean(sq.isMobile),
+      canHeal: Boolean(sq.canHeal),
+      escortIdx: sq.escortIdx,
+      possessed: possessedSquadIdx === sq.idx,
       color: sq.color,
       x: sq.x,
       y: sq.y + (sq.isVehicle ? 5.1 : 4.2),
@@ -1265,7 +1655,7 @@ export function createTacticalUnitsSystem({
   }
 
   function getVisualDiagnostics(camera) {
-    const soldierInsts = [nypdInst, emsInst, infInst, mobInst];
+    const soldierInsts = [alphaInst, bravoInst, charlieInst, nypdInst, infInst];
     let soldierScaleMin = Infinity;
     const tmpM = new THREE.Matrix4();
     const tmpP = new THREE.Vector3();
@@ -1327,7 +1717,10 @@ export function createTacticalUnitsSystem({
 
   function dispose() {
     unitMat.dispose();
-    nypdGeo.dispose(); emsGeo.dispose(); infGeo.dispose(); mobGeo.dispose();
+    alphaGeo.dispose(); bravoGeo.dispose(); charlieGeo.dispose(); nypdGeo.dispose(); infGeo.dispose();
+    mineGeo.dispose(); mineMat.dispose();
+    aidBeaconGeo.dispose(); aidBeaconMat.dispose();
+    evacBeaconGeo.dispose(); evacBeaconMat.dispose();
     baseRingGeo.dispose();
     barrierGeo.dispose();
     tracerGeo.dispose(); tracerMat.dispose();
@@ -1350,6 +1743,20 @@ export function createTacticalUnitsSystem({
     selectSquadsInScreenRect,
     fireTankArtillery,
     deployBarricade,
+    plantMine,
+    clearMines,
+    clearBarricades,
+    getMines: () => mines,
+    assignEscortTarget,
+    setPossessedSquad,
+    getPossessedSquadIdx: () => possessedSquadIdx,
+    dispatchMobileBuild,
+    interactObjective,
+    getObjectives,
+    setObjectivesState,
+    setOnObjectiveEvent: (cb) => { onObjectiveEventCb = typeof cb === "function" ? cb : null; },
+    exportSectorConstructs,
+    importSectorConstructs,
     clearObstacleAt,
     summonChopperSupport,
     getRevealPoints,

@@ -402,6 +402,7 @@ export function createGtaWeapons(options = {}) {
   let heroGroup = options.heroGroup || null;
   let buildingDestruction = options.buildingDestruction || null;
   let pedSystem = options.pedSystem || null;
+  let zombieHorde = options.zombieHorde || null;
   let natureSystem = options.natureSystem || null;
   let sampleSurfaceCb = typeof options.sampleSurface === "function" ? options.sampleSurface : null;
   let audio = options.audio || null;
@@ -1727,6 +1728,25 @@ export function createGtaWeapons(options = {}) {
       }
     }
 
+    // 2c-z) Crisis Zombies (`zombieHorde.raycastZombies`)
+    if (zombieHorde && typeof zombieHorde.raycastZombies === "function") {
+      const zr = zombieHorde.raycastZombies(_htOrigin, _htDir, bestDist);
+      if (zr && zr.hit && Number.isFinite(zr.dist) && zr.dist < bestDist) {
+        bestDist = zr.dist;
+        out.hit = true;
+        out.dist = zr.dist;
+        if (zr.point) parseVec3(zr.point, out.point);
+        else out.point.copy(_htOrigin).addScaledVector(_htDir, zr.dist);
+        out.normal.copy(_htDir).negate();
+        out.kind = "zombie";
+        out.zombieIdx = Number.isFinite(zr.idx) ? zr.idx : -1;
+        out.hitZone = zr.headshot ? "head" : "torso";
+        out.pedIdx = -1;
+        out.bin = null;
+        out.vehicleId = -1;
+      }
+    }
+
     // 2c) Pedestrians (`pedSystem.hitTestRay`)
     if (pedSystem && typeof pedSystem.hitTestRay === "function") {
       const pr = pedSystem.hitTestRay(_htOrigin, _htDir, bestDist);
@@ -1858,6 +1878,9 @@ export function createGtaWeapons(options = {}) {
     if (pedSystem && typeof pedSystem.applyBlastDamage === "function") {
       pedRes = pedSystem.applyBlastDamage(pos, radius * 1.15, force, weaponType);
     }
+    if (zombieHorde && typeof zombieHorde.applyBlastDamage === "function") {
+      zombieHorde.applyBlastDamage(pos.x, pos.z, radius * 1.2, damage);
+    }
 
     // 3) Blow Up Direct-Hit AND Blast-Radius AI Traffic Vehicles!
     if (natureSystem) {
@@ -1939,6 +1962,35 @@ export function createGtaWeapons(options = {}) {
     _subHitPos.copy(hit.point);
     _subHitNorm.copy(hit.normal);
     const dmgMult = getEffectiveDamageMult();
+
+    if (hit.kind === "zombie") {
+      const dmg = (hit.hitZone === "head" ? spec.damage * 2.4 : spec.damage) * dmgMult;
+      let zRes = null;
+      if (zombieHorde && typeof zombieHorde.applyPlayerDamageToZombie === "function") {
+        zRes = zombieHorde.applyPlayerDamageToZombie(hit.zombieIdx, dmg, hit.hitZone === "head");
+      }
+      spawnBulletImpactVfx(
+        _subHitPos.x,
+        _subHitPos.y,
+        _subHitPos.z,
+        _subHitNorm.x,
+        _subHitNorm.y,
+        _subHitNorm.z,
+        false,
+        0.9
+      );
+      triggerAudio("hit_impact", hit.dist, 1.0);
+      if (onHitMarkerCb) {
+        onHitMarkerCb({
+          kind: "zombie",
+          weaponId: spec.id,
+          killed: Boolean(zRes && zRes.killed),
+          headshot: hit.hitZone === "head",
+          point: _subHitPos,
+        });
+      }
+      return true;
+    }
 
     if (hit.kind === "ped") {
       const dmg = (hit.hitZone === "head" ? spec.damage * 2.2 : spec.damage) * dmgMult;
@@ -3163,6 +3215,7 @@ export function createGtaWeapons(options = {}) {
     }
     if (cbs.buildingDestruction !== undefined) buildingDestruction = cbs.buildingDestruction || null;
     if (cbs.pedSystem !== undefined) pedSystem = cbs.pedSystem || null;
+    if (cbs.zombieHorde !== undefined) zombieHorde = cbs.zombieHorde || null;
     if (cbs.natureSystem !== undefined) natureSystem = cbs.natureSystem || null;
     if (typeof cbs.sampleSurface === "function") sampleSurfaceCb = cbs.sampleSurface;
     if (cbs.audio !== undefined) audio = cbs.audio || null;

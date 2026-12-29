@@ -791,10 +791,16 @@ class CinematicLightingPass extends Pass {
   }
 }
 
-export function createPostProcessPipeline(renderer, scene, camera) {
-  let quality = "ultra";
+export function createPostProcessPipeline(renderer, scene, camera, options = {}) {
+  let quality =
+    options && (options.initialQuality === "ultra" || options.initialQuality === "high" || options.initialQuality === "perf")
+      ? options.initialQuality
+      : "ultra";
   let ecoMode = false;
   let autoShedCinematic = false;
+  let autoFastCrisp = Boolean(options && options.startFastCrisp);
+  let autoBypassComposer = false;
+  let fastCrispTarget = null;
 
   const size = renderer.getSize(new THREE.Vector2());
   const initW = Math.max(1, Math.floor(size.width));
@@ -803,228 +809,253 @@ export function createPostProcessPipeline(renderer, scene, camera) {
   const effW = Math.max(1, Math.floor(initW * initDpr));
   const effH = Math.max(1, Math.floor(initH * initDpr));
 
-  // WebGL2 guaranteed-complete HalfFloat RenderTarget + 24-bit UnsignedInt DepthTexture (samples: 0 + FXAA!)
-  const baseRenderTarget = new THREE.WebGLRenderTarget(effW, effH, {
-    type: THREE.HalfFloatType,
-    format: THREE.RGBAFormat,
-    minFilter: THREE.LinearFilter,
-    magFilter: THREE.LinearFilter,
-    depthBuffer: true,
-    stencilBuffer: false,
-    samples: 0,
-    depthTexture: createIndependentDepthTexture(effW, effH),
-  });
-  baseRenderTarget.texture.name = "NYCPostProcess.rt1";
+  let lastCssW = initW;
+  let lastCssH = initH;
+  let lastDpr = initDpr;
+  let lastPxW = effW;
+  let lastPxH = effH;
 
-  const composer = new EffectComposer(renderer, baseRenderTarget);
-  composer._width = initW;
-  composer._height = initH;
-  composer._pixelRatio = initDpr;
-
-  // Assign a brand-new DepthTexture with a distinct `.source` to renderTarget2 -> 0 WebGL2 feedback loops!
-  composer.renderTarget2.depthTexture = createIndependentDepthTexture(effW, effH);
-
-  // Integer-safe EffectComposer.setSize override:
-  // Prevents Three.js EffectComposer from passing non-integer float dimensions (e.g. 1920*1.086 = 2085.12)
-  // to WebGLRenderTarget / DepthTexture (which triggers GL_INVALID_VALUE 1281 on live resize!),
-  // unbinds active FBO before reallocation, and cleanly disposes/recreates independent DepthTextures.
-  composer.setSize = function (width, height) {
-    const safeW = Math.max(1, Math.floor(width));
-    const safeH = Math.max(1, Math.floor(height));
-    this._width = safeW;
-    this._height = safeH;
-
-    const effectiveWidth = Math.max(1, Math.floor(safeW * this._pixelRatio));
-    const effectiveHeight = Math.max(1, Math.floor(safeH * this._pixelRatio));
-
-    const rt1NeedsResize =
-      this.renderTarget1.width !== effectiveWidth || this.renderTarget1.height !== effectiveHeight;
-    const rt2NeedsResize =
-      this.renderTarget2.width !== effectiveWidth || this.renderTarget2.height !== effectiveHeight;
-    const sharedDepthSource = Boolean(
-      this.renderTarget1.depthTexture &&
-      this.renderTarget2.depthTexture &&
-      this.renderTarget1.depthTexture.source === this.renderTarget2.depthTexture.source
-    );
-
-    if (rt1NeedsResize || rt2NeedsResize || sharedDepthSource) {
-      // Unbind any active FBO and clear stale depth/diffuse refs before disposing GPU attachments
-      this.renderer.setRenderTarget(null);
-      if (cinematicPass) {
-        cinematicPass.sharedUniforms.tDepth.value = null;
-        cinematicPass.compositeUniforms.tDiffuse.value = null;
-      }
-
-      if (rt1NeedsResize) {
-        if (this.renderTarget1.depthTexture) this.renderTarget1.depthTexture.dispose();
-        this.renderTarget1.depthTexture = createIndependentDepthTexture(effectiveWidth, effectiveHeight);
-        this.renderTarget1.setSize(effectiveWidth, effectiveHeight);
-      }
-
-      if (rt2NeedsResize || sharedDepthSource) {
-        if (this.renderTarget2.depthTexture) this.renderTarget2.depthTexture.dispose();
-        this.renderTarget2.depthTexture = createIndependentDepthTexture(effectiveWidth, effectiveHeight);
-        if (rt2NeedsResize) {
-          this.renderTarget2.setSize(effectiveWidth, effectiveHeight);
-        } else {
-          this.renderTarget2.dispose();
-        }
-      }
-    }
-
-    for (let i = 0; i < this.passes.length; i++) {
-      this.passes[i].setSize(effectiveWidth, effectiveHeight);
-    }
-  };
-
-  const renderPass = new RenderPass(scene, camera);
-  const cinematicPass = new CinematicLightingPass(camera, effW, effH);
-
-  // Tight Crisp Half-Res HDR Bloom (0.5x, lean 4-mip chain, depthBuffer=false on all targets ->
-  // eliminates 21-tap 5th-mip blur + 9 useless depth renderbuffers while keeping glints razor-crisp!)
-  const initBloomW = Math.max(64, Math.floor(effW * 0.5));
-  const initBloomH = Math.max(64, Math.floor(effH * 0.5));
-  const bloomPass = new UnrealBloomPass(new THREE.Vector2(initBloomW, initBloomH), 0.28, 0.46, 0.88);
-  if (bloomPass.highPassUniforms?.smoothWidth) {
-    bloomPass.highPassUniforms.smoothWidth.value = 0.12;
-  }
-
-  // Trim 5th ultra-wide mip (21-tap H+V blur) cleanly to a lean 4-mip chain & strip unused depth buffers
-  const targetBloomMips = 4;
-  if (bloomPass.nMips > targetBloomMips) {
-    while (bloomPass.renderTargetsHorizontal.length > targetBloomMips) {
-      bloomPass.renderTargetsHorizontal.pop().dispose();
-    }
-    while (bloomPass.renderTargetsVertical.length > targetBloomMips) {
-      bloomPass.renderTargetsVertical.pop().dispose();
-    }
-    while (bloomPass.separableBlurMaterials.length > targetBloomMips) {
-      bloomPass.separableBlurMaterials.pop().dispose();
-    }
-    bloomPass.nMips = targetBloomMips;
-    bloomPass.bloomTintColors.length = targetBloomMips;
-
-    if (bloomPass.compositeMaterial) bloomPass.compositeMaterial.dispose();
-    bloomPass.compositeMaterial = new THREE.ShaderMaterial({
-      name: "NYCBloom4MipComposite",
-      defines: { NUM_MIPS: targetBloomMips },
-      uniforms: {
-        blurTexture1: { value: bloomPass.renderTargetsVertical[0].texture },
-        blurTexture2: { value: bloomPass.renderTargetsVertical[1].texture },
-        blurTexture3: { value: bloomPass.renderTargetsVertical[2].texture },
-        blurTexture4: { value: bloomPass.renderTargetsVertical[3].texture },
-        bloomStrength: { value: bloomPass.strength },
-        bloomRadius: { value: bloomPass.radius },
-        bloomFactors: { value: [1.0, 0.82, 0.62, 0.42] },
-        bloomTintColors: { value: bloomPass.bloomTintColors },
-      },
-      vertexShader: /* glsl */ `
-        varying vec2 vUv;
-        void main() {
-          vUv = uv;
-          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-        }
-      `,
-      fragmentShader: /* glsl */ `
-        varying vec2 vUv;
-        uniform sampler2D blurTexture1;
-        uniform sampler2D blurTexture2;
-        uniform sampler2D blurTexture3;
-        uniform sampler2D blurTexture4;
-        uniform float bloomStrength;
-        uniform float bloomRadius;
-        uniform float bloomFactors[NUM_MIPS];
-        uniform vec3 bloomTintColors[NUM_MIPS];
-
-        float lerpBloomFactor(const in float factor) {
-          float mirrorFactor = 1.2 - factor;
-          return mix(factor, mirrorFactor, bloomRadius);
-        }
-
-        void main() {
-          gl_FragColor = bloomStrength * (
-            lerpBloomFactor(bloomFactors[0]) * vec4(bloomTintColors[0], 1.0) * texture2D(blurTexture1, vUv) +
-            lerpBloomFactor(bloomFactors[1]) * vec4(bloomTintColors[1], 1.0) * texture2D(blurTexture2, vUv) +
-            lerpBloomFactor(bloomFactors[2]) * vec4(bloomTintColors[2], 1.0) * texture2D(blurTexture3, vUv) +
-            lerpBloomFactor(bloomFactors[3]) * vec4(bloomTintColors[3], 1.0) * texture2D(blurTexture4, vUv)
-          );
-        }
-      `,
-    });
-  }
-
-  // Disable unnecessary 24-bit depth/stencil buffers on all bloom render targets before first GPU bind
-  bloomPass.renderTargetBright.depthBuffer = false;
-  bloomPass.renderTargetBright.stencilBuffer = false;
-  for (let i = 0; i < bloomPass.nMips; i++) {
-    bloomPass.renderTargetsHorizontal[i].depthBuffer = false;
-    bloomPass.renderTargetsHorizontal[i].stencilBuffer = false;
-    bloomPass.renderTargetsVertical[i].depthBuffer = false;
-    bloomPass.renderTargetsVertical[i].stencilBuffer = false;
-  }
-
-  let lastBloomW = initBloomW;
-  let lastBloomH = initBloomH;
-  bloomPass.setSize = (w, h) => {
-    const bw = Math.max(64, Math.floor(w * 0.5));
-    const bh = Math.max(64, Math.floor(h * 0.5));
-    if (bw === lastBloomW && bh === lastBloomH) return;
-    lastBloomW = bw;
-    lastBloomH = bh;
-
-    let resx = Math.max(1, Math.round(bw * 0.5));
-    let resy = Math.max(1, Math.round(bh * 0.5));
-    bloomPass.renderTargetBright.setSize(resx, resy);
-    for (let i = 0; i < bloomPass.nMips; i++) {
-      bloomPass.renderTargetsHorizontal[i].setSize(resx, resy);
-      bloomPass.renderTargetsVertical[i].setSize(resx, resy);
-      bloomPass.separableBlurMaterials[i].uniforms.invSize.value.set(1.0 / resx, 1.0 / resy);
-      resx = Math.max(1, Math.round(resx * 0.5));
-      resy = Math.max(1, Math.round(resy * 0.5));
-    }
-  };
-
-  const outputPass = new OutputPass();
-  outputPass.material.depthTest = false;
-  outputPass.material.depthWrite = false;
+  // Lightweight FXAA+CAS pass (0 extra RenderTargets) created eagerly for 2-pass RGBA8 fastCrispMode
   const fxaaPass = new ShaderPass(CleanFXAACASShader);
   fxaaPass.material.depthTest = false;
   fxaaPass.material.depthWrite = false;
   fxaaPass.uniforms.resolution.value.set(1.0 / effW, 1.0 / effH);
 
-  composer.addPass(renderPass);
-  composer.addPass(cinematicPass);
-  composer.addPass(bloomPass);
-  composer.addPass(outputPass);
-  composer.addPass(fxaaPass);
+  // Heavy HalfFloat composer + SSAO + 4-mip Bloom + 2x DepthTextures (~75–95 MB VRAM) allocated LAZILY
+  let composer = null;
+  let renderPass = null;
+  let cinematicPass = null;
+  let bloomPass = null;
+  let outputPass = null;
+  let lastBloomW = 0;
+  let lastBloomH = 0;
+
+  function ensureHeavyComposer() {
+    if (composer) return composer;
+
+    const pxW = Math.max(1, Math.floor(lastPxW));
+    const pxH = Math.max(1, Math.floor(lastPxH));
+
+    // WebGL2 guaranteed-complete HalfFloat RenderTarget + 24-bit UnsignedInt DepthTexture (samples: 0 + FXAA!)
+    const baseRenderTarget = new THREE.WebGLRenderTarget(pxW, pxH, {
+      type: THREE.HalfFloatType,
+      format: THREE.RGBAFormat,
+      minFilter: THREE.LinearFilter,
+      magFilter: THREE.LinearFilter,
+      depthBuffer: true,
+      stencilBuffer: false,
+      samples: 0,
+      depthTexture: createIndependentDepthTexture(pxW, pxH),
+    });
+    baseRenderTarget.texture.name = "NYCPostProcess.rt1";
+
+    composer = new EffectComposer(renderer, baseRenderTarget);
+    composer._width = lastCssW;
+    composer._height = lastCssH;
+    composer._pixelRatio = lastDpr;
+
+    // Assign a brand-new DepthTexture with a distinct `.source` to renderTarget2 -> 0 WebGL2 feedback loops!
+    composer.renderTarget2.depthTexture = createIndependentDepthTexture(pxW, pxH);
+
+    // Integer-safe EffectComposer.setSize override:
+    composer.setSize = function (width, height) {
+      const safeW = Math.max(1, Math.floor(width));
+      const safeH = Math.max(1, Math.floor(height));
+      this._width = safeW;
+      this._height = safeH;
+
+      const effectiveWidth = Math.max(1, Math.floor(safeW * this._pixelRatio));
+      const effectiveHeight = Math.max(1, Math.floor(safeH * this._pixelRatio));
+
+      const rt1NeedsResize =
+        this.renderTarget1.width !== effectiveWidth || this.renderTarget1.height !== effectiveHeight;
+      const rt2NeedsResize =
+        this.renderTarget2.width !== effectiveWidth || this.renderTarget2.height !== effectiveHeight;
+      const sharedDepthSource = Boolean(
+        this.renderTarget1.depthTexture &&
+        this.renderTarget2.depthTexture &&
+        this.renderTarget1.depthTexture.source === this.renderTarget2.depthTexture.source
+      );
+
+      if (rt1NeedsResize || rt2NeedsResize || sharedDepthSource) {
+        this.renderer.setRenderTarget(null);
+        if (cinematicPass) {
+          cinematicPass.sharedUniforms.tDepth.value = null;
+          cinematicPass.compositeUniforms.tDiffuse.value = null;
+        }
+
+        if (rt1NeedsResize) {
+          if (this.renderTarget1.depthTexture) this.renderTarget1.depthTexture.dispose();
+          this.renderTarget1.depthTexture = createIndependentDepthTexture(effectiveWidth, effectiveHeight);
+          this.renderTarget1.setSize(effectiveWidth, effectiveHeight);
+        }
+
+        if (rt2NeedsResize || sharedDepthSource) {
+          if (this.renderTarget2.depthTexture) this.renderTarget2.depthTexture.dispose();
+          this.renderTarget2.depthTexture = createIndependentDepthTexture(effectiveWidth, effectiveHeight);
+          if (rt2NeedsResize) {
+            this.renderTarget2.setSize(effectiveWidth, effectiveHeight);
+          } else {
+            this.renderTarget2.dispose();
+          }
+        }
+      }
+
+      for (let i = 0; i < this.passes.length; i++) {
+        this.passes[i].setSize(effectiveWidth, effectiveHeight);
+      }
+    };
+
+    renderPass = new RenderPass(scene, camera);
+    cinematicPass = new CinematicLightingPass(camera, pxW, pxH);
+
+    // Tight Crisp Half-Res HDR Bloom (0.5x, lean 4-mip chain, depthBuffer=false on all targets)
+    const initBloomW = Math.max(64, Math.floor(pxW * 0.5));
+    const initBloomH = Math.max(64, Math.floor(pxH * 0.5));
+    bloomPass = new UnrealBloomPass(new THREE.Vector2(initBloomW, initBloomH), 0.28, 0.46, 0.88);
+    if (bloomPass.highPassUniforms?.smoothWidth) {
+      bloomPass.highPassUniforms.smoothWidth.value = 0.12;
+    }
+
+    const targetBloomMips = 4;
+    if (bloomPass.nMips > targetBloomMips) {
+      while (bloomPass.renderTargetsHorizontal.length > targetBloomMips) {
+        bloomPass.renderTargetsHorizontal.pop().dispose();
+      }
+      while (bloomPass.renderTargetsVertical.length > targetBloomMips) {
+        bloomPass.renderTargetsVertical.pop().dispose();
+      }
+      while (bloomPass.separableBlurMaterials.length > targetBloomMips) {
+        bloomPass.separableBlurMaterials.pop().dispose();
+      }
+      bloomPass.nMips = targetBloomMips;
+      bloomPass.bloomTintColors.length = targetBloomMips;
+
+      if (bloomPass.compositeMaterial) bloomPass.compositeMaterial.dispose();
+      bloomPass.compositeMaterial = new THREE.ShaderMaterial({
+        name: "NYCBloom4MipComposite",
+        defines: { NUM_MIPS: targetBloomMips },
+        uniforms: {
+          blurTexture1: { value: bloomPass.renderTargetsVertical[0].texture },
+          blurTexture2: { value: bloomPass.renderTargetsVertical[1].texture },
+          blurTexture3: { value: bloomPass.renderTargetsVertical[2].texture },
+          blurTexture4: { value: bloomPass.renderTargetsVertical[3].texture },
+          bloomStrength: { value: bloomPass.strength },
+          bloomRadius: { value: bloomPass.radius },
+          bloomFactors: { value: [1.0, 0.82, 0.62, 0.42] },
+          bloomTintColors: { value: bloomPass.bloomTintColors },
+        },
+        vertexShader: /* glsl */ `
+          varying vec2 vUv;
+          void main() {
+            vUv = uv;
+            gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+          }
+        `,
+        fragmentShader: /* glsl */ `
+          varying vec2 vUv;
+          uniform sampler2D blurTexture1;
+          uniform sampler2D blurTexture2;
+          uniform sampler2D blurTexture3;
+          uniform sampler2D blurTexture4;
+          uniform float bloomStrength;
+          uniform float bloomRadius;
+          uniform float bloomFactors[NUM_MIPS];
+          uniform vec3 bloomTintColors[NUM_MIPS];
+
+          float lerpBloomFactor(const in float factor) {
+            float mirrorFactor = 1.2 - factor;
+            return mix(factor, mirrorFactor, bloomRadius);
+          }
+
+          void main() {
+            gl_FragColor = bloomStrength * (
+              lerpBloomFactor(bloomFactors[0]) * vec4(bloomTintColors[0], 1.0) * texture2D(blurTexture1, vUv) +
+              lerpBloomFactor(bloomFactors[1]) * vec4(bloomTintColors[1], 1.0) * texture2D(blurTexture2, vUv) +
+              lerpBloomFactor(bloomFactors[2]) * vec4(bloomTintColors[2], 1.0) * texture2D(blurTexture3, vUv) +
+              lerpBloomFactor(bloomFactors[3]) * vec4(bloomTintColors[3], 1.0) * texture2D(blurTexture4, vUv)
+            );
+          }
+        `,
+      });
+    }
+
+    bloomPass.renderTargetBright.depthBuffer = false;
+    bloomPass.renderTargetBright.stencilBuffer = false;
+    for (let i = 0; i < bloomPass.nMips; i++) {
+      bloomPass.renderTargetsHorizontal[i].depthBuffer = false;
+      bloomPass.renderTargetsHorizontal[i].stencilBuffer = false;
+      bloomPass.renderTargetsVertical[i].depthBuffer = false;
+      bloomPass.renderTargetsVertical[i].stencilBuffer = false;
+    }
+
+    lastBloomW = initBloomW;
+    lastBloomH = initBloomH;
+    bloomPass.setSize = (w, h) => {
+      const bw = Math.max(64, Math.floor(w * 0.5));
+      const bh = Math.max(64, Math.floor(h * 0.5));
+      if (bw === lastBloomW && bh === lastBloomH) return;
+      lastBloomW = bw;
+      lastBloomH = bh;
+
+      let resx = Math.max(1, Math.round(bw * 0.5));
+      let resy = Math.max(1, Math.round(bh * 0.5));
+      bloomPass.renderTargetBright.setSize(resx, resy);
+      for (let i = 0; i < bloomPass.nMips; i++) {
+        bloomPass.renderTargetsHorizontal[i].setSize(resx, resy);
+        bloomPass.renderTargetsVertical[i].setSize(resx, resy);
+        bloomPass.separableBlurMaterials[i].uniforms.invSize.value.set(1.0 / resx, 1.0 / resy);
+        resx = Math.max(1, Math.round(resx * 0.5));
+        resy = Math.max(1, Math.round(resy * 0.5));
+      }
+    };
+
+    outputPass = new OutputPass();
+    outputPass.material.depthTest = false;
+    outputPass.material.depthWrite = false;
+
+    composer.addPass(renderPass);
+    composer.addPass(cinematicPass);
+    composer.addPass(bloomPass);
+    composer.addPass(outputPass);
+    composer.addPass(fxaaPass);
+    applyQualityFlags();
+    return composer;
+  }
 
   function applyQualityFlags() {
     if (ecoMode) {
-      // Zero-reallocation eco mode: skip SSAO, God-Rays, multi-mip Bloom & FXAA+CAS;
-      // keep RenderPass + lightweight OutputPass tone-map/copy blit active.
-      cinematicPass.enabled = false;
-      bloomPass.enabled = false;
-      fxaaPass.enabled = false;
-      outputPass.enabled = quality !== "perf";
+      if (composer) {
+        cinematicPass.enabled = false;
+        bloomPass.enabled = false;
+        fxaaPass.enabled = false;
+        outputPass.enabled = quality !== "perf";
+      }
       return;
     }
     if (quality === "ultra") {
-      cinematicPass.enabled = !autoShedCinematic;
-      bloomPass.enabled = true;
-      outputPass.enabled = true;
       fxaaPass.enabled = true;
       fxaaPass.uniforms.uSharpness.value = 0.62;
+      if (composer) {
+        cinematicPass.enabled = !autoShedCinematic;
+        bloomPass.enabled = true;
+        outputPass.enabled = true;
+      }
     } else if (quality === "high") {
-      cinematicPass.enabled = false;
-      bloomPass.enabled = !autoFastCrisp;
-      outputPass.enabled = true;
       fxaaPass.enabled = true;
       fxaaPass.uniforms.uSharpness.value = autoFastCrisp ? 0.72 : 0.66;
+      if (composer) {
+        cinematicPass.enabled = false;
+        bloomPass.enabled = !autoFastCrisp;
+        outputPass.enabled = true;
+      }
     } else {
-      cinematicPass.enabled = false;
-      bloomPass.enabled = false;
-      outputPass.enabled = false;
       fxaaPass.enabled = false;
+      if (composer) {
+        cinematicPass.enabled = false;
+        bloomPass.enabled = false;
+        outputPass.enabled = false;
+      }
     }
   }
 
@@ -1039,13 +1070,6 @@ export function createPostProcessPipeline(renderer, scene, camera) {
     return quality;
   }
 
-  /**
-   * Toggles lightweight unfocused eco mode with zero FBO reallocations.
-   * When enabled, skips multi-tap SSAO/God-Rays, 4-mip Bloom & FXAA+CAS (scene -> OutputPass blit).
-   * When disabled, snaps back to full active quality (Ultra SSAO+Bloom+God-Rays+FXAACAS) on the next frame.
-   * @param {boolean} enabled
-   * @returns {boolean} Current eco mode state
-   */
   function setEcoMode(enabled) {
     const next = Boolean(enabled);
     if (next === ecoMode) return ecoMode;
@@ -1069,10 +1093,6 @@ export function createPostProcessPipeline(renderer, scene, camera) {
   function isAutoShedCinematic() {
     return autoShedCinematic;
   }
-
-  let autoFastCrisp = false;
-  let autoBypassComposer = false;
-  let fastCrispTarget = null;
 
   function ensureFastCrispTarget(w, h) {
     const tw = Math.max(1, Math.floor(w));
@@ -1130,12 +1150,6 @@ export function createPostProcessPipeline(renderer, scene, camera) {
     return autoBypassComposer;
   }
 
-  let lastCssW = initW;
-  let lastCssH = initH;
-  let lastDpr = initDpr;
-  let lastPxW = effW;
-  let lastPxH = effH;
-
   function setSize(w, h, dprOverride = undefined) {
     const safeW = Math.max(1, Math.floor(w));
     const safeH = Math.max(1, Math.floor(h));
@@ -1159,18 +1173,16 @@ export function createPostProcessPipeline(renderer, scene, camera) {
     lastPxW = pxW;
     lastPxH = pxH;
 
-    // Pre-assign target CSS dimensions then invoke official composer.setPixelRatio(dpr) so
-    // composer.setSize(safeW, safeH) runs EXACTLY ONCE at integer (pxW, pxH) with 0 intermediate reallocs!
-    composer._width = safeW;
-    composer._height = safeH;
-    composer.setPixelRatio(dpr);
-
-    // Ensure half-res SSAO, Bloom, FXAA & optional RGBA8 fastCrispTarget match exact integer dimensions
-    cinematicPass.setSize(pxW, pxH);
     fxaaPass.uniforms.resolution.value.set(1.0 / pxW, 1.0 / pxH);
     if (fastCrispTarget && (fastCrispTarget.width !== pxW || fastCrispTarget.height !== pxH)) {
       renderer.setRenderTarget(null);
       fastCrispTarget.setSize(pxW, pxH);
+    }
+    if (composer) {
+      composer._width = safeW;
+      composer._height = safeH;
+      composer.setPixelRatio(dpr);
+      if (cinematicPass) cinematicPass.setSize(pxW, pxH);
     }
   }
 
@@ -1189,10 +1201,11 @@ export function createPostProcessPipeline(renderer, scene, camera) {
       ssaoHalfRes: true,
       ssaoTaps: 6,
       godRaySteps: 12,
-      ssaoWidth: cinematicPass.halfTarget.width,
-      ssaoHeight: cinematicPass.halfTarget.height,
+      ssaoWidth: cinematicPass ? cinematicPass.halfTarget.width : 0,
+      ssaoHeight: cinematicPass ? cinematicPass.halfTarget.height : 0,
       bloomHalfRes: true,
-      bloomMips: bloomPass.nMips,
+      bloomMips: bloomPass ? bloomPass.nMips : 0,
+      heavyFbosAllocated: Boolean(composer),
       ecoMode,
       autoShedCinematic,
       autoFastCrisp,
@@ -1222,6 +1235,7 @@ export function createPostProcessPipeline(renderer, scene, camera) {
       return;
     }
 
+    ensureHeavyComposer();
     if (!ecoMode) {
       if (cinematicPass.enabled) {
         cinematicPass.updateState(state);
@@ -1232,7 +1246,6 @@ export function createPostProcessPipeline(renderer, scene, camera) {
         const wh = Number.isFinite(state.warmHorizon) ? Math.max(0.0, Math.min(1.0, state.warmHorizon)) : 0.0;
         const baseBloom = Number.isFinite(state.bloomStrength) ? state.bloomStrength : 0.28;
 
-        // Crisp calibrated bloom (0.26..0.32 tight specular glints, 0.89 day -> 0.85 golden -> 0.75 midnight, ZERO washout!)
         const autoThreshold = (0.89 - wh * 0.04) * (1.0 - nf) + 0.75 * nf;
         const autoRadius = (0.46 + wh * 0.03) * (1.0 - nf) + 0.44 * nf;
         const nightGain = 1.0 + nf * 0.08;
@@ -1251,16 +1264,30 @@ export function createPostProcessPipeline(renderer, scene, camera) {
       fastCrispTarget.dispose();
       fastCrispTarget = null;
     }
-    cinematicPass.dispose();
-    bloomPass.dispose();
-    outputPass.dispose();
     fxaaPass.dispose();
-    if (composer.renderTarget1?.depthTexture) composer.renderTarget1.depthTexture.dispose();
-    if (composer.renderTarget2?.depthTexture) composer.renderTarget2.depthTexture.dispose();
-    composer.dispose();
+    if (composer) {
+      cinematicPass.dispose();
+      bloomPass.dispose();
+      outputPass.dispose();
+      if (composer.renderTarget1?.depthTexture) composer.renderTarget1.depthTexture.dispose();
+      if (composer.renderTarget2?.depthTexture) composer.renderTarget2.depthTexture.dispose();
+      composer.dispose();
+      composer = null;
+      cinematicPass = null;
+      bloomPass = null;
+      outputPass = null;
+      renderPass = null;
+    }
   }
 
-  applyQualityFlags();
+  if (autoFastCrisp && quality === "high") {
+    ensureFastCrispTarget(effW, effH);
+    applyQualityFlags();
+  } else if (quality !== "perf") {
+    ensureHeavyComposer();
+  } else {
+    applyQualityFlags();
+  }
 
   return {
     render,
@@ -1278,8 +1305,12 @@ export function createPostProcessPipeline(renderer, scene, camera) {
     setAutoBypassComposer,
     isAutoBypassComposer,
     getMetrics,
-    composer,
-    cinematicPass,
+    get composer() {
+      return composer;
+    },
+    get cinematicPass() {
+      return cinematicPass;
+    },
     dispose,
   };
 }

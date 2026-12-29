@@ -253,7 +253,7 @@ export function createZombieHordeSystem({
   const fxMat = new THREE.MeshBasicMaterial({
     color: 0xffffff,
     transparent: true,
-    opacity: 0.86,
+    opacity: 0.62,
     depthWrite: false,
   });
   const fxMesh = new THREE.InstancedMesh(fxGeo, fxMat, MAX_FX);
@@ -531,8 +531,8 @@ export function createZombieHordeSystem({
     const r2 = r * r;
     let killed = 0;
     const by = groundY(x, z);
-    spawnFxBurst(x, by + 0.8, z, 14, 0xf97316, 0.55, 2.8, 7.6, 0.68);
-    spawnFxBurst(x, by + 1.0, z, 8, 0x3f3f46, 0.75, 3.2, 5.2, 0.95);
+    spawnFxBurst(x, by + 0.8, z, 10, 0xf97316, 0.42, 1.45, 6.4, 0.56);
+    spawnFxBurst(x, by + 1.0, z, 6, 0x3f3f46, 0.55, 1.75, 4.4, 0.72);
     for (let i = 0; i < TOTAL_CAP; i++) {
       if (!zActive[i]) continue;
       const dx = zX[i] - x, dz = zZ[i] - z;
@@ -676,7 +676,106 @@ export function createZombieHordeSystem({
     return bestIdx >= 0 ? { idx: bestIdx, x: zX[bestIdx], y: zY[bestIdx], z: zZ[bestIdx] } : null;
   }
 
-  function update(dt, elapsed, squads = [], barricades = [], sectorCenter = null) {
+  function countZombiesNear(x, z, radius = 12.0) {
+    const r2 = radius * radius;
+    let n = 0;
+    for (let i = 0; i < TOTAL_CAP; i++) {
+      if (!zActive[i]) continue;
+      const dx = zX[i] - x, dz = zZ[i] - z;
+      if (dx * dx + dz * dz <= r2) n++;
+    }
+    return n;
+  }
+
+  function injectFlankingWave(count = 6, fromX = 0, fromZ = 0, sector = null) {
+    const sec = sector || activeSector;
+    if (!sec) return 0;
+    let spawned = 0;
+    const baseDx = fromX - sec.x;
+    const baseDz = fromZ - sec.z;
+    const bl = Math.hypot(baseDx, baseDz) || 1;
+    const dirX = baseDx / bl;
+    const dirZ = baseDz / bl;
+    for (let i = 0; i < TOTAL_CAP && spawned < count; i++) {
+      if (zActive[i]) continue;
+      const dist = 42 + Math.random() * 14;
+      const spread = (Math.random() - 0.5) * 14;
+      const rx = sec.x + dirX * dist - dirZ * spread;
+      const rz = sec.z + dirZ * dist + dirX * spread;
+      const safe = nudgeSafe(rx, rz, 0.7);
+      const kind = spawned === count - 1 ? KIND_RUNNER : spawned % 5 === 0 ? KIND_BREAKER : KIND_WALKER;
+      const cfg = KIND_CFG[kind];
+      zActive[i] = 1;
+      zKind[i] = kind;
+      zX[i] = safe.x;
+      zZ[i] = safe.z;
+      zY[i] = groundY(safe.x, safe.z);
+      zYaw[i] = Math.atan2(sec.x - safe.x, sec.z - safe.z);
+      zHp[i] = cfg.hp;
+      zHitFlash[i] = 0;
+      zPhase[i] = Math.random() * 6.28;
+      zAtkCd[i] = 0.4;
+      spawned++;
+      spawnedTotal++;
+    }
+    return spawned;
+  }
+
+  const _rayOut = { hit: false, idx: -1, dist: Infinity, point: new THREE.Vector3(), headshot: false };
+  function raycastZombies(origin, dir, maxDist = 220) {
+    _rayOut.hit = false;
+    _rayOut.idx = -1;
+    _rayOut.dist = maxDist;
+    _rayOut.headshot = false;
+    if (!origin || !dir) return _rayOut;
+    const ox = origin.x, oy = origin.y, oz = origin.z;
+    const dx = dir.x, dy = dir.y, dz = dir.z;
+    const len2 = dx * dx + dy * dy + dz * dz;
+    if (len2 < 1e-6) return _rayOut;
+    let bestT = maxDist;
+    let bestIdx = -1;
+    let bestHead = false;
+    for (let i = 0; i < TOTAL_CAP; i++) {
+      if (!zActive[i]) continue;
+      const cx = zX[i], cy = zY[i], cz = zZ[i];
+      const hScale = KIND_CFG[zKind[i]].scale;
+      const r = KIND_CFG[zKind[i]].radius * 1.15;
+      // Fast ray-vs-bounding-sphere reject on torso/head center
+      const midY = cy + 0.95 * hScale;
+      const mx = cx - ox, my = midY - oy, mz = cz - oz;
+      const proj = mx * dx + my * dy + mz * dz;
+      if (proj < -1.0 || proj > bestT + 1.5) continue;
+      const qx = ox + dx * proj - cx;
+      const qy = oy + dy * proj - midY;
+      const qz = oz + dz * proj - cz;
+      const bodyH = 1.05 * hScale;
+      if (qx * qx + qz * qz <= r * r && Math.abs(qy) <= bodyH) {
+        const t = Math.max(0.1, proj - r * 0.6);
+        if (t < bestT) {
+          bestT = t;
+          bestIdx = i;
+          bestHead = (oy + dy * proj) >= cy + 1.32 * hScale;
+        }
+      }
+    }
+    if (bestIdx >= 0) {
+      _rayOut.hit = true;
+      _rayOut.idx = bestIdx;
+      _rayOut.dist = bestT;
+      _rayOut.point.set(ox + dx * bestT, oy + dy * bestT, oz + dz * bestT);
+      _rayOut.headshot = bestHead;
+    }
+    return _rayOut;
+  }
+
+  function applyPlayerDamageToZombie(idx, dmg, headshot = false) {
+    if (idx < 0 || idx >= TOTAL_CAP || !zActive[idx]) return { killed: false };
+    const mult = headshot ? 1.5 : 1.0;
+    const res = damageZombie(idx, dmg * mult, 0, 0);
+    return res || { killed: false };
+  }
+
+  function update(dt, elapsed, squads = [], barricades = [], sectorCenter = null, objectives = null) {
     const safeDt = Math.min(dt || 0, 0.05);
     const sec = sectorCenter || activeSector;
 
@@ -697,7 +796,7 @@ export function createZombieHordeSystem({
     for (let s = 0; s < squads.length; s++) {
       if ((squads[s].hp ?? 100) > 0) {
         aliveSquads++;
-        if (squads[s].id === "ems") emsAlive = true;
+        if (squads[s].canHeal || squads[s].id === "mobile_charlie" || squads[s].id === "ems") emsAlive = true;
       }
     }
 
@@ -803,32 +902,25 @@ export function createZombieHordeSystem({
       }
     }
 
-    // Real Civilian Rescue & Evac Logic (ZERO fake idle timer!)
+    // Real Civilian Rescue & Evac Logic: ONLY triggers once a Mobile Squad opens the Evac Point!
     if (sec) {
-      const ems = squads.find((sq) => sq.id === "ems" && (sq.hp ?? 0) > 0);
-      const hubX = ems ? ems.x : sec.x;
-      const hubZ = ems ? ems.z : sec.z;
+      const evacOpen = Boolean(objectives && objectives.evacPoint && objectives.evacPoint.opened);
+      const hubX = evacOpen ? objectives.evacPoint.x : sec.x;
+      const hubZ = evacOpen ? objectives.evacPoint.z : sec.z;
       for (let i = 0; i < CIV_COUNT; i++) {
         const c = civState[i];
         if (c.state === "rescued") continue;
-        if (c.state === "waiting") {
-          for (let s = 0; s < squads.length; s++) {
-            const sq = squads[s];
-            if ((sq.hp ?? 0) <= 0) continue;
-            if (Math.hypot(sq.x - c.x, sq.z - c.z) <= 15.5) {
-              c.state = "running";
-              break;
-            }
-          }
+        if (c.state === "waiting" && evacOpen) {
+          c.state = "running";
         }
         if (c.state === "running") {
           const dx = hubX - c.x, dz = hubZ - c.z;
           const d = Math.hypot(dx, dz);
-          if (d <= 4.5) {
+          if (d <= 5.2) {
             c.state = "rescued";
             rescued++;
           } else {
-            const spd = 4.6;
+            const spd = 4.9;
             const nx = c.x + (dx / d) * spd * safeDt;
             const nz = c.z + (dz / d) * spd * safeDt;
             const safe = nudgeSafe(nx, nz, 0.55);
@@ -837,8 +929,8 @@ export function createZombieHordeSystem({
           }
         }
       }
-      rescueRings[0].visible = civState.some((c) => c.zone === 0 && c.state === "waiting");
-      rescueRings[1].visible = civState.some((c) => c.zone === 1 && c.state === "waiting");
+      rescueRings[0].visible = !evacOpen && civState.some((c) => c.zone === 0 && c.state === "waiting");
+      rescueRings[1].visible = !evacOpen && civState.some((c) => c.zone === 1 && c.state === "waiting");
     }
 
     evacProgress = Math.round((rescued / CIV_COUNT) * 100);
@@ -892,6 +984,10 @@ export function createZombieHordeSystem({
     group,
     resetForSector,
     spawnNextWave,
+    injectFlankingWave,
+    countZombiesNear,
+    raycastZombies,
+    applyPlayerDamageToZombie,
     queryNearestTarget,
     pickZombieAtWorld,
     damageZombie,
@@ -899,6 +995,7 @@ export function createZombieHordeSystem({
     update,
     getStats,
     getRescueZones: () => rescueZones,
+    setRescuedCount: (n) => { rescued = Math.max(0, Math.min(CIV_COUNT, n | 0)); evacProgress = Math.round((rescued / CIV_COUNT) * 100); },
     dispose,
   };
 }

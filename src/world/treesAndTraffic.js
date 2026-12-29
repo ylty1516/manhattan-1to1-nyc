@@ -2016,6 +2016,65 @@ export async function buildTreesAndTraffic(
     }
   }
 
+  // ---------- 2. Optional Crisis Fast-Path: Skip 1,200 AI Vehicles, Ferries & NYPD Pursuit ----------
+  const skipTraffic = Boolean(options && options.skipTraffic === true);
+  if (skipTraffic) {
+    const emptyArr = [];
+    const emptyObj = { hit: false };
+    return {
+      group: root,
+      treeCount: count,
+      vehicleCount: 0,
+      skipTraffic: true,
+      update(_dt, _nightFactor, _elapsed = undefined, cameraPos = null, focusPos = null, maxTreeDist = Infinity) {
+        updateTreeTileLODs(cameraPos, focusPos, maxTreeDist);
+      },
+      setTrafficVisible() {},
+      getRideTaxiPose: () => null,
+      nextRideTaxi: () => null,
+      getParkTreeTrunks: () => parkTreeTrunks,
+      getNearbyVehicles: () => emptyArr,
+      interactWithPlayerCar: () => emptyArr,
+      setRoadHeightSampler(fn) {
+        roadHeightSampler = typeof fn === "function" ? fn : null;
+      },
+      setBuildingCollider,
+      registerPedestrianSystem,
+      findNearestCarjackTarget: () => null,
+      hijackTrafficVehicle: () => null,
+      hitTestVehicleRay: () => emptyObj,
+      damageTrafficVehicle: () => false,
+      damagePursuitAt: () => false,
+      applyBlastDamageToVehicles: () => 0,
+      setWantedLevel() {},
+      getPursuitBlips: () => emptyArr,
+      getPursuitTelemetry: () => ({ wantedStars: 0, activeCount: 0, evading: false, units: emptyArr }),
+      setOnCruiserWreckEvent() {},
+      getAirborneWreckPositions: () => emptyArr,
+      setWarmup() {},
+      _getSimDebug() {
+        return {
+          graph: null,
+          vehicles: emptyArr,
+          drawCalls: 0,
+          pursuitDrawCalls: 0,
+          pursuitUnits: emptyArr,
+          wantedStars: 0,
+          activePursuitCount: 0,
+          treeClusterMeshes,
+          treeTileEntries,
+          parkTrunkTris,
+          parkCanopyTris,
+          parkNearTris,
+          parkFarTris,
+          rideTaxiId: -1,
+          obbsOverlap2D,
+          obbOverlapMTV2D,
+        };
+      },
+    };
+  }
+
   // ---------- 2. Load & Compile Real Manhattan LION One-Way Traffic Graph ----------
   let rawGraph = null;
   try {

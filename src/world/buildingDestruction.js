@@ -1011,7 +1011,7 @@ function collectWallSliceSegments(bs, planeY, chunkMeshes) {
     const geo = ordered[m].geometry;
     const posAttr = geo.getAttribute("position");
     const metaAttr = geo.getAttribute("aMeta");
-    if (!posAttr || !metaAttr) continue;
+    if (!posAttr || !metaAttr || !posAttr.array || !metaAttr.array) continue;
     const nrmAttr = geo.getAttribute("normal");
     const idxAttr = geo.index;
 

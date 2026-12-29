@@ -2139,7 +2139,10 @@ async function initApp() {
   const cloudSystem = createCloudSystem(scene);
   let postProcess;
   try {
-    postProcess = createPostProcessPipeline(renderer, scene, camera);
+    postProcess = createPostProcessPipeline(renderer, scene, camera, {
+      initialQuality: currentQuality,
+      startFastCrisp: isIntegratedGpu && currentQuality === "high",
+    });
     if (typeof postProcess.setQuality === "function") {
       postProcess.setQuality(currentQuality);
     }
@@ -2216,6 +2219,7 @@ async function initApp() {
     { createBuildingDestructionSystem },
     { createRoadCraterSystem },
     { createCrisisSectorsSystem },
+    { createCityWarSim },
     { createTacticalUnitsSystem },
     { createZombieHordeSystem },
     { createTacticalHud },
@@ -2252,6 +2256,7 @@ async function initApp() {
     import("./world/buildingDestruction.js"),
     import("./world/roadCraters.js"),
     import("./world/crisisSectors.js"),
+    import("./world/cityWarSim.js"),
     import("./world/tacticalUnits.js"),
     import("./world/zombieHorde.js"),
     import("./ui/tacticalHud.js"),
@@ -2311,21 +2316,22 @@ async function initApp() {
   }
 
   const hasPriorityTag = allChunks.some((c) => c.priority === "core" || c.priority === "outer");
-  let coreChunks;
-  let outerChunks;
-  if (hasPriorityTag) {
-    coreChunks = allChunks
-      .filter((c) => c.priority === "core")
-      .sort((a, b) => chunkMidtownDistSq(a) - chunkMidtownDistSq(b));
-    outerChunks = allChunks
-      .filter((c) => c.priority !== "core")
-      .sort((a, b) => chunkMidtownDistSq(a) - chunkMidtownDistSq(b));
-  } else {
-    const sorted = [...allChunks].sort((a, b) => chunkMidtownDistSq(a) - chunkMidtownDistSq(b));
-    const cut = Math.max(1, Math.ceil(sorted.length * 0.5));
-    coreChunks = sorted.slice(0, cut);
-    outerChunks = sorted.slice(cut);
-  }
+  const sortedAllChunks = [...allChunks].sort((a, b) => chunkMidtownDistSq(a) - chunkMidtownDistSq(b));
+  const bootCoreLimit = isIntegratedGpu ? 6 : 8;
+  const coreChunks = sortedAllChunks.slice(0, Math.min(bootCoreLimit, sortedAllChunks.length));
+  const outerChunks = sortedAllChunks.slice(Math.min(bootCoreLimit, sortedAllChunks.length));
+  const loadedChunkMap = new Map();
+  const inFlightChunkLoads = new Set();
+  const MAX_RESIDENT_CHUNKS = isIntegratedGpu ? 10 : 14;
+  const CHUNK_LOAD_RADIUS = 1650;
+  const CHUNK_CPU_KEEP_RADIUS = 650;
+  const CHUNK_CPU_RELEASE_RADIUS = 750;
+  const CHUNK_EVICT_RADIUS = 2200;
+  let lastChunkStreamCheck = -10;
+  let legacyHydrated = false;
+  let legacyHydratingPromise = null;
+  let buildingChunkSyncDirty = false;
+  void hasPriorityTag;
 
   setArchitecturalTextureMaxAnisotropy(isIntegratedGpu ? 4 : 16);
   const buildingMat = createCityBuildingMaterial({ enableDestruction: false });
@@ -2373,7 +2379,7 @@ async function initApp() {
     loadOptionalBinaryGeometry("/data/road_markings.bin", STATIC_RELEASE_OPTS),
     loadOptionalBinaryGeometry("/data/medians.bin", STATIC_RELEASE_OPTS),
     loadOptionalBinaryGeometry("/data/plazas.bin", STATIC_RELEASE_OPTS),
-    loadOptionalBinaryGeometry("/data/sidewalks.bin", { releaseCpuAfterUpload: false }),
+    loadOptionalBinaryGeometry("/data/sidewalks.bin", STATIC_RELEASE_OPTS),
     fetch("/data/buildings_index.bin").then((r) => r.arrayBuffer()),
     fetch("/data/buildings_meta.json").then((r) => r.json()),
     fetch("/data/traffic_graph.json").then((r) => (r.ok ? r.json() : null)).catch(() => null),
@@ -2392,10 +2398,7 @@ async function initApp() {
     return false;
   });
 
-  const pedSystemPromise = buildPedestrians("/data/ped_paths.bin", terrain.sample).catch((err) => {
-    console.warn("Pedestrians skipped:", err);
-    return null;
-  });
+  const pedSystemPromise = Promise.resolve(null);
 
   let coreChunksLoaded = 0;
   const coreGeosPromise = Promise.all(
@@ -2590,7 +2593,7 @@ async function initApp() {
       cellSize: 450,
       receiveShadow: true,
       castShadow: false,
-      releaseIndexCpu: false,
+      releaseIndexCpu: true,
     });
     sidewalksMesh = sidewalksTiled.fullMesh;
     cityRoot.add(sidewalksTiled.group);
@@ -2666,9 +2669,11 @@ async function initApp() {
   let tacticalMatReady = false;
   let tacticalUnits = null;
   let zombieHorde = null;
+  let cityWarSim = null;
   let tacticalHud = null;
-  let tacticalOrderMode = ""; // "" | "artillery" | "barricade" | "clear"
+  let tacticalOrderMode = ""; // "" | "artillery" | "barricade" | "mine" | "clear"
   let legacyGtaEnabled = false;
+  let possessedMobileSquadIdx = -1;
   let tacticalPaused = false;
   let boxSelectStart = null;
   let boxSelectDragging = false;
@@ -2676,7 +2681,8 @@ async function initApp() {
   let lastPedsVisible = false;
 
   function syncCrisisWorldIsolation() {
-    const isActionFree = isDriving() || isOnFoot();
+    // Crisis FPS Mobile Squad possession stays strictly inside Crisis Mode (zero legacy GTA traffic/peds!)
+    const isActionFree = isDriving() || (isOnFoot() && possessedMobileSquadIdx < 0);
     const allowCivilianWorld = Boolean(legacyGtaEnabled || isActionFree);
     const showTraffic = Boolean(trafficOn && allowCivilianWorld);
     const showPeds = Boolean(trafficOn && allowCivilianWorld);
@@ -2857,12 +2863,22 @@ async function initApp() {
     });
   }
 
-  function attachBuildingChunk(ch, geo) {
+  function distToChunkBboxXZ(ch, x, z) {
+    if (!ch || !Array.isArray(ch.bbox) || ch.bbox.length < 6) return 0;
+    const b = ch.bbox;
+    const dx = Math.max(b[0] - x, 0, x - b[3]);
+    const dz = Math.max(b[2] - z, 0, z - b[5]);
+    return Math.hypot(dx, dz);
+  }
+
+  function attachBuildingChunk(ch, geo, cpuReleased = false) {
+    let mesh = null;
     if (geo && geo.getAttribute("position") && geo.getAttribute("position").count > 0) {
       const mat = damagedChunkIdSet.has(ch.id) ? getDestructibleBuildingMaterial() : buildingMat;
-      const mesh = new THREE.Mesh(geo, mat);
+      mesh = new THREE.Mesh(geo, mat);
       mesh.name = `Manhattan_Buildings_Chunk_${ch.id}`;
       mesh.userData.bboxXZ = extractBboxXZ(ch, geo);
+      mesh.userData.chunkId = ch.id;
       mesh.castShadow = true;
       mesh.receiveShadow = true;
       freezeStaticMesh(mesh);
@@ -2870,11 +2886,137 @@ async function initApp() {
       buildingChunkMeshes.push(mesh);
       if (playerVehicle) playerVehicle.registerBuildingChunk(mesh);
     }
-    loadedChunks++;
+    if (ch && ch.id !== undefined) {
+      loadedChunkMap.set(ch.id, {
+        ch,
+        mesh,
+        lastUsedMs: performance.now(),
+        cpuReleased: Boolean(cpuReleased),
+      });
+    }
+    loadedChunks = loadedChunkMap.size;
+    if (window.__NYC_STREAM_STATE__) window.__NYC_STREAM_STATE__.loadedChunks = loadedChunks;
+    return mesh;
+  }
+
+  function evictBuildingChunk(chunkId) {
+    const entry = loadedChunkMap.get(chunkId);
+    if (!entry) return false;
+    const m = entry.mesh;
+    if (m) {
+      if (swappedTacticalChunks.has(m)) swappedTacticalChunks.delete(m);
+      cityRoot.remove(m);
+      const idx = buildingChunkMeshes.indexOf(m);
+      if (idx !== -1) buildingChunkMeshes.splice(idx, 1);
+      if (playerVehicle && typeof playerVehicle.unregisterBuildingChunk === "function") {
+        playerVehicle.unregisterBuildingChunk(m);
+      }
+      if (m.geometry) m.geometry.dispose();
+    }
+    loadedChunkMap.delete(chunkId);
+    loadedChunks = loadedChunkMap.size;
+    if (window.__NYC_STREAM_STATE__) window.__NYC_STREAM_STATE__.loadedChunks = loadedChunks;
+    buildingChunkSyncDirty = true;
+    return true;
+  }
+
+  function updateBuildingChunkStreaming(focusX, focusZ, camAGL = 120, elapsedSec = 0, force = false) {
+    if (!Number.isFinite(focusX) || !Number.isFinite(focusZ)) return;
+    if (!force && elapsedSec - lastChunkStreamCheck < 0.35) return;
+    lastChunkStreamCheck = elapsedSec;
+
+    const nowMs = performance.now();
+    const effLoadRadius = legacyHydrated
+      ? Math.max(CHUNK_LOAD_RADIUS, 2600)
+      : camAGL > 900
+        ? Math.max(CHUNK_LOAD_RADIUS, 2100)
+        : CHUNK_LOAD_RADIUS;
+
+    // 1. Touch nearby chunks & release CPU arrays on distant undamaged chunks (> 750m)
+    const missing = [];
+    for (let i = 0; i < sortedAllChunks.length; i++) {
+      const ch = sortedAllChunks[i];
+      const dist = distToChunkBboxXZ(ch, focusX, focusZ);
+      const entry = loadedChunkMap.get(ch.id);
+      if (entry) {
+        if (dist <= effLoadRadius) entry.lastUsedMs = nowMs;
+        if (
+          entry.mesh &&
+          !entry.cpuReleased &&
+          !damagedChunkIdSet.has(ch.id) &&
+          dist > CHUNK_CPU_RELEASE_RADIUS
+        ) {
+          releaseGeometryCpuArrays(entry.mesh.geometry);
+          entry.cpuReleased = true;
+        }
+      } else if (dist <= effLoadRadius && !inFlightChunkLoads.has(ch.id)) {
+        missing.push({ ch, dist });
+      }
+    }
+
+    // 2. Evict oldest undamaged LRU chunk > 2,200m when exceeding resident cap (strictly unless legacy full roam)
+    if (!legacyHydrated && loadedChunkMap.size > MAX_RESIDENT_CHUNKS) {
+      const evictCandidates = [];
+      for (const [id, entry] of loadedChunkMap.entries()) {
+        if (damagedChunkIdSet.has(id)) continue;
+        const dist = distToChunkBboxXZ(entry.ch, focusX, focusZ);
+        if (dist > CHUNK_EVICT_RADIUS) {
+          evictCandidates.push({ id, lastUsedMs: entry.lastUsedMs, dist });
+        }
+      }
+      evictCandidates.sort((a, b) => a.lastUsedMs - b.lastUsedMs || b.dist - a.dist);
+      for (let i = 0; i < evictCandidates.length && loadedChunkMap.size > MAX_RESIDENT_CHUNKS; i++) {
+        evictBuildingChunk(evictCandidates[i].id);
+      }
+    }
+
+    // 3. Stream up to 2 nearest missing chunks concurrently (keeping CPU arrays if <= 650m)
+    if (missing.length > 0 && inFlightChunkLoads.size < 2) {
+      missing.sort((a, b) => a.dist - b.dist);
+      const slots = Math.min(2 - inFlightChunkLoads.size, missing.length);
+      for (let i = 0; i < slots; i++) {
+        const { ch, dist } = missing[i];
+        const releaseCpu = dist > CHUNK_CPU_KEEP_RADIUS;
+        inFlightChunkLoads.add(ch.id);
+        loadBinaryGeometry(`/${ch.file}`, ch.bbox, releaseCpu ? STATIC_RELEASE_OPTS : null)
+          .then((geo) => {
+            inFlightChunkLoads.delete(ch.id);
+            if (!loadedChunkMap.has(ch.id)) {
+              attachBuildingChunk(ch, geo, releaseCpu);
+              buildingChunkSyncDirty = true;
+              updateShadowCulling();
+              if (!legacyHydrated && loadedChunkMap.size > MAX_RESIDENT_CHUNKS) {
+                const ev = [];
+                for (const [id, entry] of loadedChunkMap.entries()) {
+                  if (damagedChunkIdSet.has(id)) continue;
+                  const d = distToChunkBboxXZ(entry.ch, focusX, focusZ);
+                  if (d > CHUNK_EVICT_RADIUS) ev.push({ id, lastUsedMs: entry.lastUsedMs, d });
+                }
+                ev.sort((a, b) => a.lastUsedMs - b.lastUsedMs || b.d - a.d);
+                for (let k = 0; k < ev.length && loadedChunkMap.size > MAX_RESIDENT_CHUNKS; k++) {
+                  evictBuildingChunk(ev[k].id);
+                }
+              }
+            } else if (geo) {
+              geo.dispose();
+            }
+          })
+          .catch((err) => {
+            inFlightChunkLoads.delete(ch.id);
+            console.warn(`LRU chunk ${ch.file} failed:`, err);
+          });
+      }
+    }
+
+    if (buildingChunkSyncDirty && buildingDestruction && typeof buildingDestruction.setBuildingChunkMeshes === "function") {
+      buildingChunkSyncDirty = false;
+      buildingDestruction.setBuildingChunkMeshes(buildingChunkMeshes);
+      lastRevealSwapFrame = -99;
+    }
   }
 
   for (const { ch, geo } of coreGeoResults) {
-    attachBuildingChunk(ch, geo);
+    attachBuildingChunk(ch, geo, false);
   }
 
   // ---------- 4. Dynamic Night Landmark Accent PointLights (zero perf hit, castShadow=false) ----------
@@ -3984,6 +4126,80 @@ async function initApp() {
   cityRoot.add(zombieHorde.group);
   tacticalUnits.setZombieHorde(zombieHorde);
 
+  cityWarSim = createCityWarSim({
+    sectors: crisisSectors.sectors,
+    sampleTerrain: terrain.sample,
+  });
+  cityRoot.add(cityWarSim.group);
+
+  function enterMobileSquadPossession(squadIdx = 0, viewMode = "fps") {
+    const idx = Math.max(0, Math.min(2, squadIdx | 0));
+    if (!tacticalUnits) return false;
+    const states = tacticalUnits.getSquadStates();
+    const sq = states[idx];
+    if (!sq || sq.hp <= 0) return false;
+    possessedMobileSquadIdx = idx;
+    document.body.classList.add("nyc-crisis-possessed");
+    if (gtaWeapons && typeof gtaWeapons.setCallbacks === "function") {
+      gtaWeapons.setCallbacks({ zombieHorde });
+    }
+    if (gtaWeapons) {
+      const ws = gtaWeapons.getWeaponState();
+      if (!ws || ws.id === "fists") ManhattanGameAPI.selectWeapon(2); // rifle
+    }
+    if (playerCharacter && typeof playerCharacter.setViewMode === "function") {
+      playerCharacter.setViewMode(viewMode === "tps" ? "tps" : "fps");
+    }
+    const st = enterCharacterMode({ x: sq.x, z: sq.z, yaw: sq.yaw || 0 });
+    tacticalUnits.setPossessedSquad(idx, { x: st.x, z: st.z, yaw: st.camYaw ?? sq.yaw ?? 0 });
+    tacticalUnits.selectSquad(idx, false);
+    if (minimalChrome) minimalChrome.setMode("character");
+    syncCrisisWorldIsolation();
+    updateShadowCulling();
+    return { ok: true, squadIdx: idx, viewMode: playerCharacter.getViewMode(), x: st.x, z: st.z };
+  }
+
+  function exitMobileSquadPossession() {
+    let focusX = null;
+    let focusZ = null;
+    if (possessedMobileSquadIdx >= 0 && tacticalUnits) {
+      const st = playerCharacter.getState();
+      focusX = st.x;
+      focusZ = st.z;
+      tacticalUnits.setPossessedSquad(-1);
+    }
+    possessedMobileSquadIdx = -1;
+    document.body.classList.remove("nyc-crisis-possessed");
+    if (isOnFoot()) exitCharacterMode("tactical");
+    const s = crisisSectors.getSector(crisisSectors.getActiveSectorId());
+    camCtrl.setTacticalPose(
+      Number.isFinite(focusX) ? focusX : s.x,
+      Number.isFinite(focusZ) ? focusZ : s.z,
+      { yaw: s.yaw, pitch: s.pitch, span: s.span }
+    );
+    syncAllUiMode("tactical");
+    syncCrisisWorldIsolation();
+    updateShadowCulling();
+    return true;
+  }
+
+  function assignEscortToSelectedMobile() {
+    if (!tacticalUnits) return 0;
+    const states = tacticalUnits.getSquadStates();
+    let targetMob = states.findIndex((s) => s.isMobile && s.selected && s.hp > 0);
+    if (targetMob < 0) targetMob = states.findIndex((s) => s.isMobile && s.hp > 0);
+    if (targetMob < 0) return 0;
+    let assigned = 0;
+    const anyAiSel = states.some((s) => !s.isMobile && s.selected && s.hp > 0);
+    for (const s of states) {
+      if (s.isMobile || s.hp <= 0) continue;
+      if (!anyAiSel || s.selected) {
+        if (tacticalUnits.assignEscortTarget(s.idx, targetMob)) assigned++;
+      }
+    }
+    return assigned;
+  }
+
   function setTacticalOrder(nextOrder) {
     tacticalOrderMode = tacticalOrderMode === nextOrder ? "" : (nextOrder || "");
     if (tacticalOrderMode && demolitionMode) setDemolitionMode(false);
@@ -3991,6 +4207,16 @@ async function initApp() {
   }
 
   function enterCrisisSector(sectorId, opts = {}) {
+    // Persist outgoing active sector state before switching!
+    const prevId = crisisSectors.getActiveSectorId();
+    if (prevId && cityWarSim && zombieHorde && tacticalUnits) {
+      cityWarSim.syncFromActiveSector(prevId, zombieHorde.getStats(), tacticalUnits);
+    }
+    if (possessedMobileSquadIdx >= 0) {
+      tacticalUnits.setPossessedSquad(-1);
+      possessedMobileSquadIdx = -1;
+    document.body.classList.remove("nyc-crisis-possessed");
+    }
     const s = crisisSectors.activateSector(sectorId);
     if (isOnFoot()) exitCharacterMode("orbit");
     if (isDriving()) exitDrivingMode("orbit");
@@ -4007,6 +4233,20 @@ async function initApp() {
     }
     tacticalUnits.deployToSector(s);
     if (zombieHorde) zombieHorde.resetForSector(s);
+    // Restore persistent barricades, mines, aidStation, evacPoint & rescued count!
+    if (cityWarSim) {
+      const savedConstructs = cityWarSim.getActiveSectorConstructs(s.id);
+      if (savedConstructs && tacticalUnits) {
+        tacticalUnits.importSectorConstructs(savedConstructs);
+      }
+      const savedSec = cityWarSim.getSectorStates().find((st) => st.id === s.id);
+      if (savedSec && zombieHorde && typeof zombieHorde.setRescuedCount === "function") {
+        zombieHorde.setRescuedCount(savedSec.rescued || 0);
+      }
+    }
+    if (typeof updateBuildingChunkStreaming === "function") {
+      updateBuildingChunkStreaming(s.x, s.z, 120, simElapsed, true);
+    }
     syncCrisisWorldIsolation();
     camCtrl.setTacticalPose(s.x, s.z, {
       yaw: s.yaw,
@@ -4767,6 +5007,7 @@ async function initApp() {
     buildingChunkMeshes,
     heroGroup: heroSystem.group,
     pedSystem,
+    zombieHorde,
     natureSystem,
     sampleSurface: sampleUnifiedSurface,
     audio: drivingAudio,
@@ -5659,8 +5900,13 @@ async function initApp() {
             tacticalUnits.fireTankArtillery(pt.x, pt.y, pt.z, hitBldg);
             sky.invalidateShadows();
           }
-        } else if (tacticalOrderMode === "barricade" && gHit?.point) {
-          tacticalUnits.deployBarricade(gHit.point.x, gHit.point.z, camCtrl.getTacticalFocus().yaw + Math.PI * 0.5);
+        } else if ((tacticalOrderMode === "barricade" || tacticalOrderMode === "mine") && gHit?.point) {
+          tacticalUnits.dispatchMobileBuild(
+            tacticalOrderMode,
+            gHit.point.x,
+            gHit.point.z,
+            camCtrl.getTacticalFocus().yaw + Math.PI * 0.5
+          );
           sky.invalidateShadows();
         } else if (tacticalOrderMode === "clear" && gHit?.point) {
           tacticalUnits.clearObstacleAt(gHit.point.x, gHit.point.z);
@@ -6639,6 +6885,9 @@ async function initApp() {
     parkedPlayerCar = null;
 
     // Exit Fly / Street / Tour / Taxi cleanly and yield camera ownership to playerVehicle
+    if (typeof ensureLegacyWorldHydrated === "function") {
+      ensureLegacyWorldHydrated();
+    }
     if (camCtrl.getMode() !== "orbit") {
       camCtrl.setMode("orbit");
     }
@@ -6872,12 +7121,21 @@ async function initApp() {
       if (worldMapModal) worldMapModal.toggle();
     },
     onSelectSquad: (idx, additive) => tacticalUnits.selectSquad(idx, additive),
+    onPossessSquad: (idx, mode) => enterMobileSquadPossession(idx, mode || "fps"),
+    onExitPossession: () => exitMobileSquadPossession(),
+    onToggleViewMode: () => {
+      if (playerCharacter && typeof playerCharacter.toggleViewMode === "function") {
+        playerCharacter.toggleViewMode();
+      }
+    },
     onSubwayTransfer: (portal) => {
       if (portal?.pairedSectorId) enterCrisisSector(portal.pairedSectorId);
     },
     onAction: (act) => {
-      if (act === "artillery" || act === "barricade" || act === "clear") {
+      if (act === "artillery" || act === "barricade" || act === "mine" || act === "clear") {
         setTacticalOrder(act);
+      } else if (act === "escort") {
+        assignEscortToSelectedMobile();
       } else if (act === "demolition") {
         tacticalOrderMode = "";
         setDemolitionMode(!demolitionMode);
@@ -6965,6 +7223,7 @@ async function initApp() {
     },
     onToggleLegacyGta: (on) => {
       legacyGtaEnabled = Boolean(on);
+      if (legacyGtaEnabled && typeof ensureLegacyWorldHydrated === "function") ensureLegacyWorldHydrated();
       if (gtaHud && typeof gtaHud.setCrisisMode === "function") gtaHud.setCrisisMode(!legacyGtaEnabled);
       if (minimalChrome && typeof minimalChrome.setLegacyGtaVisible === "function") {
         minimalChrome.setLegacyGtaVisible(legacyGtaEnabled);
@@ -7069,6 +7328,7 @@ async function initApp() {
     },
     onToggleLegacyGta: (on) => {
       legacyGtaEnabled = Boolean(on);
+      if (legacyGtaEnabled && typeof ensureLegacyWorldHydrated === "function") ensureLegacyWorldHydrated();
       if (gtaHud && typeof gtaHud.setCrisisMode === "function") gtaHud.setCrisisMode(!legacyGtaEnabled);
       if (minimalChrome && typeof minimalChrome.setLegacyGtaVisible === "function") {
         minimalChrome.setLegacyGtaVisible(legacyGtaEnabled);
@@ -7129,6 +7389,7 @@ async function initApp() {
     },
     onToggleLegacyGta: (on) => {
       legacyGtaEnabled = Boolean(on);
+      if (legacyGtaEnabled && typeof ensureLegacyWorldHydrated === "function") ensureLegacyWorldHydrated();
       if (gtaHud && typeof gtaHud.setCrisisMode === "function") gtaHud.setCrisisMode(!legacyGtaEnabled);
       if (minimalChrome && typeof minimalChrome.setLegacyGtaVisible === "function") {
         minimalChrome.setLegacyGtaVisible(legacyGtaEnabled);
@@ -7213,6 +7474,7 @@ async function initApp() {
     },
     onToggleLegacyGta: (on) => {
       legacyGtaEnabled = Boolean(on);
+      if (legacyGtaEnabled && typeof ensureLegacyWorldHydrated === "function") ensureLegacyWorldHydrated();
       if (gtaHud && typeof gtaHud.setCrisisMode === "function") gtaHud.setCrisisMode(!legacyGtaEnabled);
       if (minimalChrome && typeof minimalChrome.setLegacyGtaVisible === "function") {
         minimalChrome.setLegacyGtaVisible(legacyGtaEnabled);
@@ -7333,6 +7595,10 @@ async function initApp() {
 
     if ((e.key === "t" || e.key === "T") && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) {
       e.preventDefault();
+      if (possessedMobileSquadIdx >= 0) {
+        exitMobileSquadPossession();
+        return;
+      }
       const s = crisisSectors.getSector(crisisSectors.getActiveSectorId());
       if (isOnFoot()) exitCharacterMode("tactical");
       else if (isDriving()) exitDrivingMode("tactical");
@@ -7341,14 +7607,53 @@ async function initApp() {
       return;
     }
 
+    // Possessed Crisis Mobile Squad Operator Hotkeys (FPS/TPS)
+    if (isOnFoot() && possessedMobileSquadIdx >= 0 && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      if (!e.repeat && (e.key === "F1" || e.key === "F2" || e.key === "F3")) {
+        e.preventDefault();
+        enterMobileSquadPossession(e.key === "F1" ? 0 : e.key === "F2" ? 1 : 2, playerCharacter.getViewMode());
+        return;
+      }
+      if (!e.repeat && (e.key === "v" || e.key === "V")) {
+        e.preventDefault();
+        playerCharacter.toggleViewMode();
+        return;
+      }
+      if (!e.repeat && (e.key === "f" || e.key === "F")) {
+        e.preventDefault();
+        const st = playerCharacter.getState();
+        const yaw = st.camYaw ?? st.yaw ?? 0;
+        tacticalUnits.deployBarricade(st.x + Math.sin(yaw) * 3.8, st.z + Math.cos(yaw) * 3.8, yaw);
+        return;
+      }
+      if (!e.repeat && (e.key === "g" || e.key === "G")) {
+        e.preventDefault();
+        const st = playerCharacter.getState();
+        const yaw = st.camYaw ?? st.yaw ?? 0;
+        tacticalUnits.plantMine(st.x + Math.sin(yaw) * 2.4, st.z + Math.cos(yaw) * 2.4);
+        return;
+      }
+      if (!e.repeat && (e.key === "e" || e.key === "E")) {
+        e.preventDefault();
+        const st = playerCharacter.getState();
+        tacticalUnits.interactObjective(st.x, st.z);
+        return;
+      }
+    }
+
     if (camCtrl.getMode() === "tactical" && !isDriving() && !isOnFoot() && !worldMapModal.isOpen()) {
-      if (!e.repeat && e.code >= "Digit1" && e.code <= "Digit6") {
+      if (!e.repeat && e.code >= "Digit1" && e.code <= "Digit7") {
         const idx = Number(e.code.charCodeAt(5) - 49);
         tacticalUnits.selectSquad(idx, e.shiftKey);
         e.preventDefault();
         return;
       }
-      if (!e.repeat && (e.code === "Digit0" || e.key === "F2")) {
+      if (!e.repeat && (e.key === "F1" || e.key === "F2" || e.key === "F3")) {
+        e.preventDefault();
+        enterMobileSquadPossession(e.key === "F1" ? 0 : e.key === "F2" ? 1 : 2, "fps");
+        return;
+      }
+      if (!e.repeat && e.code === "Digit0") {
         tacticalUnits.selectSquad(-1, false);
         e.preventDefault();
         return;
@@ -7370,7 +7675,17 @@ async function initApp() {
       }
       if (!e.repeat && (e.key === "v" || e.key === "V") && !legacyGtaEnabled) {
         e.preventDefault();
-        tacticalUnits.selectSquad(4, false); // Select Squad #5 Mobile Rangers instead of spawning a yellow taxi!
+        tacticalUnits.selectSquad(0, false);
+        return;
+      }
+      if (!e.repeat && (e.key === "u" || e.key === "U")) {
+        e.preventDefault();
+        assignEscortToSelectedMobile();
+        return;
+      }
+      if (!e.repeat && (e.key === "g" || e.key === "G")) {
+        e.preventDefault();
+        setTacticalOrder("mine");
         return;
       }
       if (!e.repeat && (e.key === "z" || e.key === "Z")) {
@@ -7599,6 +7914,10 @@ async function initApp() {
         if (tacticalHud) tacticalHud.setActiveOrder("", false);
         return;
       }
+      if (isOnFoot() && possessedMobileSquadIdx >= 0) {
+        exitMobileSquadPossession();
+        return;
+      }
       if (isOnFoot()) {
         exitCharacterMode("orbit");
         return;
@@ -7795,7 +8114,36 @@ async function initApp() {
     livingReady: false,
     done: false,
   };
+  function getMemoryStats() {
+    const pm = postProcess?.getMetrics?.() || {};
+    const ri = renderer?.info?.memory || {};
+    let releasedCpuChunks = 0;
+    for (const entry of loadedChunkMap.values()) {
+      if (entry.cpuReleased) releasedCpuChunks++;
+    }
+    return {
+      jsHeapMB:
+        typeof performance !== "undefined" &&
+        performance.memory &&
+        Number.isFinite(performance.memory.usedJSHeapSize)
+          ? +(performance.memory.usedJSHeapSize / (1024 * 1024)).toFixed(2)
+          : null,
+      geometries: ri.geometries || 0,
+      textures: ri.textures || 0,
+      residentChunks: loadedChunkMap.size,
+      totalChunks,
+      releasedCpuChunks,
+      releasedCpuMB: +(getReleasedCpuBytes() / (1024 * 1024)).toFixed(2),
+      scheduledCpuReleaseMB: +(getScheduledCpuReleaseBytes() / (1024 * 1024)).toFixed(2),
+      heavyFbosAllocated: Boolean(pm.heavyFbosAllocated),
+      legacyHydrated,
+      fastCrispMode: Boolean(pm.fastCrispMode),
+      trafficSkipped: Boolean(natureSystem && natureSystem.skipTraffic),
+    };
+  }
+
   window.__NYC_DEBUG__ = {
+    getMemoryStats,
     get sidewalksVerts() {
       return sidewalksMesh?.geometry?.getAttribute("position")?.count || 0;
     },
@@ -8326,10 +8674,15 @@ async function initApp() {
     buildingDestruction,
     roadCraters,
     crisisSectors,
+    cityWarSim,
     tacticalUnits,
     zombieHorde,
     tacticalHud,
     enterCrisisSector,
+    enterMobileSquadPossession,
+    exitMobileSquadPossession,
+    getPossessedSquadIdx: () => possessedMobileSquadIdx,
+    getObjectives: () => (tacticalUnits ? tacticalUnits.getObjectives() : null),
     triggerNextWave: () => (zombieHorde ? zombieHorde.spawnNextWave() : null),
     isTacticalPaused: () => tacticalPaused,
     setTacticalPaused,
@@ -8426,6 +8779,9 @@ async function initApp() {
           ? +(performance.memory.usedJSHeapSize / (1024 * 1024)).toFixed(2)
           : null,
     }),
+    getMemoryStats,
+    ensureLegacyWorldHydrated: () => ensureLegacyWorldHydrated(),
+    updateBuildingChunkStreaming: (fx, fz, agl = 120) => updateBuildingChunkStreaming(fx, fz, agl, simElapsed, true),
     binaryLoaderStats: () => ({
       releasedCpuBytes: getReleasedCpuBytes(),
       scheduledCpuReleaseBytes: getScheduledCpuReleaseBytes(),
@@ -8452,214 +8808,188 @@ async function initApp() {
     setTimeout(() => loadOverlay.classList.add("hidden"), 450);
   }
 
-  // ---------- 13. Stage-2 Silent Non-Blocking Background Streaming (0 FPS Stutter!) ----------
+  // ---------- 13. Stage-2 Lean Crisis Streaming + Lazy Legacy GTA World Hydration ----------
+  const _nypdColScratch = {
+    hit: false,
+    pushX: 0,
+    pushZ: 0,
+    nx: 0,
+    nz: 0,
+    maxPen: 0,
+    isBuildingWall: false,
+    hitX: 0,
+    hitZ: 0,
+  };
+  const _nypdColOut = { collided: false, x: 0, z: 0, nx: 0, nz: 0 };
+  const resolveNypdBuildingCollision = (x, z, radius = 1.55, y = 0) => {
+    if (!playerVehicle || typeof playerVehicle.resolveCharacterCollision !== "function") return null;
+    const hit = playerVehicle.resolveCharacterCollision(x, z, y, radius, _nypdColScratch);
+    if (!hit || !hit.hit) return null;
+    _nypdColOut.collided = true;
+    _nypdColOut.x = x + (hit.pushX || 0);
+    _nypdColOut.z = z + (hit.pushZ || 0);
+    _nypdColOut.nx = hit.nx || 0;
+    _nypdColOut.nz = hit.nz || 0;
+    return _nypdColOut;
+  };
+
+  async function mountTreesAndTraffic(skipTrafficFlag) {
+    const { buildTreesAndTraffic } = await import("./world/treesAndTraffic.js");
+    const sys = await buildTreesAndTraffic(
+      "/data/trees.bin",
+      terrain.sample,
+      trafficGraphRaw || "/data/traffic_graph.json",
+      {
+        skipTraffic: skipTrafficFlag,
+        sampleRoadHeight: elevatedHighways ? elevatedHighways.sampleRoadHeight : null,
+        resolveBuildingCollision: resolveNypdBuildingCollision,
+      }
+    );
+    await nextFrameFast();
+    if (natureSystem && natureSystem.group) {
+      cityRoot.remove(natureSystem.group);
+    }
+    natureSystem = sys;
+    pursuitUnitsRef =
+      typeof natureSystem._getSimDebug === "function"
+        ? natureSystem._getSimDebug().pursuitUnits || null
+        : null;
+    if (elevatedHighways && typeof natureSystem.setRoadHeightSampler === "function") {
+      natureSystem.setRoadHeightSampler(elevatedHighways.sampleRoadHeight);
+    }
+    if (typeof natureSystem.setBuildingCollider === "function") {
+      natureSystem.setBuildingCollider(resolveNypdBuildingCollision);
+    }
+    if (typeof natureSystem.setOnCruiserWreckEvent === "function") {
+      natureSystem.setOnCruiserWreckEvent(handleCruiserWreckEvent);
+    }
+    if (typeof natureSystem.getParkTreeTrunks === "function") {
+      worldPhysics.registerTreeTrunks(natureSystem.getParkTreeTrunks());
+    }
+    natureSystem.setTrafficVisible(lastTrafficVisible);
+    await compileObjectParallelAsync(natureSystem.group, scene);
+    cityRoot.add(natureSystem.group);
+    registerStreetZoneMeshes(natureSystem.group, true);
+    camCtrl.setTaxiProvider(natureSystem);
+    if (gtaWeapons && typeof gtaWeapons.setCallbacks === "function") {
+      gtaWeapons.setCallbacks({ natureSystem });
+    }
+    const camAglNature = camera.position.y - terrain.sample(camera.position.x, camera.position.z);
+    if (!skipTrafficFlag && camAglNature <= 220.0 && typeof natureSystem.setWarmup === "function") {
+      natureSystem.setWarmup(true, camera);
+      naturePsoWarmFrames = 1;
+    }
+    natureSystem.update(0, sky.getNightFactor(), simElapsed, camera.position);
+    updateShadowCulling();
+    return sys;
+  }
+
+  function ensureLegacyWorldHydrated() {
+    if (legacyHydrated) return Promise.resolve(true);
+    if (legacyHydratingPromise) return legacyHydratingPromise;
+    legacyHydratingPromise = (async () => {
+      try {
+        if (!pedSystem) {
+          const pSys = await buildPedestrians("/data/ped_paths.bin", terrain.sample);
+          if (pSys) mountPedestrianSystem(pSys);
+        }
+        if (!natureSystem || natureSystem.skipTraffic) {
+          await mountTreesAndTraffic(false);
+        }
+        if (!streetSystem) {
+          const { buildStreetFurniture } = await import("./world/streetFurniture.js");
+          const sSys = await buildStreetFurniture("/data/street_props.bin", {
+            sampleTerrain: terrain.sample,
+            trafficGraph: trafficGraphRaw || undefined,
+            sidewalksGeo: sidewalksGeo?.getAttribute("position")?.array ? sidewalksGeo : undefined,
+          });
+          streetSystem = sSys;
+          lastStreetShadowsOn = true;
+          streetSystem.group.visible = detailsOn;
+          await compileObjectParallelAsync(streetSystem.group, scene);
+          cityRoot.add(streetSystem.group);
+          registerStreetZoneMeshes(streetSystem.group, false);
+          if (typeof streetSystem.getDestructiblePropData === "function") {
+            worldPhysics.registerStreetProps(streetSystem.getDestructiblePropData(), streetSystem);
+          }
+          if (typeof streetSystem.getParkedCarColliderData === "function") {
+            worldPhysics.registerParkedCars(streetSystem.getParkedCarColliderData(), streetSystem);
+            parkedCarsRegisteredInWorldPhysics = true;
+          }
+          if (buildingDestruction && typeof buildingDestruction.setStreetSystem === "function") {
+            buildingDestruction.setStreetSystem(streetSystem);
+          }
+          if (typeof streetSystem.count === "number" && streetSystem.count > 0) {
+            liveStreetPropCount = streetSystem.count;
+            updateCityStatsLine();
+          }
+        }
+        if (!rooftopSystem) {
+          const { buildRooftopDetails } = await import("./world/rooftopDetails.js");
+          const rSys = await buildRooftopDetails("/data/rooftops.bin");
+          rooftopSystem = rSys;
+          rooftopSystem.group.visible = detailsOn;
+          await compileObjectParallelAsync(rooftopSystem.group, scene);
+          cityRoot.add(rooftopSystem.group);
+          if (typeof rooftopSystem.hidePropsInFootprint === "function" && pendingHiddenRooftops.size > 0) {
+            for (const entry of pendingHiddenRooftops.values()) {
+              rooftopSystem.hidePropsInFootprint(
+                entry.bin,
+                entry.cx,
+                entry.cz,
+                entry.halfW,
+                entry.halfD,
+                entry.cosRot,
+                entry.sinRot,
+                2.5,
+                entry.minY
+              );
+            }
+          }
+          registerShadowMeshList(rooftopSystem.group, rooftopShadowMeshes);
+          lastRooftopShadowCast = true;
+          if (typeof rooftopSystem.count === "number" && rooftopSystem.count > 0) {
+            liveRooftopPropCount = rooftopSystem.count;
+            updateCityStatsLine();
+          }
+        }
+        legacyHydrated = true;
+        window.__NYC_STREAM_STATE__.livingReady = true;
+        syncCrisisWorldIsolation();
+        sky.invalidateShadows();
+        updateShadowCulling();
+        return true;
+      } catch (err) {
+        console.warn("Legacy world hydration failed:", err);
+        return false;
+      } finally {
+        legacyHydratingPromise = null;
+      }
+    })();
+    return legacyHydratingPromise;
+  }
+
   async function streamRemainingWorld() {
     if (streamingPill) streamingPill.classList.remove("hidden");
     if (streamingPillText) {
-      streamingPillText.textContent = `流式加载街景与外围街区 ${loadedChunks}/${totalChunks}...`;
+      streamingPillText.textContent = `低内存流式模式 · 已载入 ${loadedChunks}/${totalChunks} 核心街区`;
     }
 
-    // Let first 2 interactive frames paint cleanly + brief arrival window before background streaming begins
     await nextFrameFast();
     await nextFrameFast();
-    await yieldBreath(600);
+    await yieldBreath(350);
 
-    // Core scene systems (worldPhysics, elevatedHighways, tunnelsSystem, buildingDestruction, gameplay,
-    // weapons, playerVehicle, playerCharacter, pedSystem) are already parallel-compiled via compileObjectParallelAsync(scene).
     tunnelsWarmDone = true;
     pedWarmDone = true;
 
-    // Wave A: Living NYC World (Trees + 1,200 3D Traffic + Streetscape + Rooftops + Pedestrians)
-    const _nypdColScratch = {
-      hit: false,
-      pushX: 0,
-      pushZ: 0,
-      nx: 0,
-      nz: 0,
-      maxPen: 0,
-      isBuildingWall: false,
-      hitX: 0,
-      hitZ: 0,
-    };
-    const _nypdColOut = { collided: false, x: 0, z: 0, nx: 0, nz: 0 };
-    const resolveNypdBuildingCollision = (x, z, radius = 1.55, y = 0) => {
-      if (!playerVehicle || typeof playerVehicle.resolveCharacterCollision !== "function") return null;
-      const hit = playerVehicle.resolveCharacterCollision(x, z, y, radius, _nypdColScratch);
-      if (!hit || !hit.hit) return null;
-      _nypdColOut.collided = true;
-      _nypdColOut.x = x + (hit.pushX || 0);
-      _nypdColOut.z = z + (hit.pushZ || 0);
-      _nypdColOut.nx = hit.nx || 0;
-      _nypdColOut.nz = hit.nz || 0;
-      return _nypdColOut;
-    };
-
-    // Sequential Wave A loading with 120ms breathing gaps to avoid CPU/GPU/PCIe spikes on laptops.
+    // Crisis boot: mount lightweight park trees ONLY (skip 1,200 traffic cars, pedestrians, street props, rooftops)
     try {
-      const { buildTreesAndTraffic } = await import("./world/treesAndTraffic.js");
-      const sys = await buildTreesAndTraffic(
-        "/data/trees.bin",
-        terrain.sample,
-        trafficGraphRaw || "/data/traffic_graph.json",
-        {
-          sampleRoadHeight: elevatedHighways ? elevatedHighways.sampleRoadHeight : null,
-          resolveBuildingCollision: resolveNypdBuildingCollision,
-        }
-      );
-      await nextFrameFast();
-      natureSystem = sys;
-      pursuitUnitsRef =
-        typeof natureSystem._getSimDebug === "function"
-          ? natureSystem._getSimDebug().pursuitUnits || null
-          : null;
-      if (elevatedHighways && typeof natureSystem.setRoadHeightSampler === "function") {
-        natureSystem.setRoadHeightSampler(elevatedHighways.sampleRoadHeight);
-      }
-      if (typeof natureSystem.setBuildingCollider === "function") {
-        natureSystem.setBuildingCollider(resolveNypdBuildingCollision);
-      }
-      if (typeof natureSystem.setOnCruiserWreckEvent === "function") {
-        natureSystem.setOnCruiserWreckEvent(handleCruiserWreckEvent);
-      }
-      // Register all 24,000 park tree trunk colliders into World Physics!
-      if (typeof natureSystem.getParkTreeTrunks === "function") {
-        worldPhysics.registerTreeTrunks(natureSystem.getParkTreeTrunks());
-      }
-      natureSystem.setTrafficVisible(lastTrafficVisible);
-      await compileObjectParallelAsync(natureSystem.group, scene);
-      cityRoot.add(natureSystem.group);
-      registerStreetZoneMeshes(natureSystem.group, true);
-      camCtrl.setTaxiProvider(natureSystem);
-      if (gtaWeapons && typeof gtaWeapons.setCallbacks === "function") {
-        gtaWeapons.setCallbacks({ natureSystem });
-      }
-      // Pre-warm NYPD pursuit cruiser shaders only when near street altitude (<= 220m AGL)
-      const camAglNature = camera.position.y - terrain.sample(camera.position.x, camera.position.z);
-      if (camAglNature <= 220.0 && typeof natureSystem.setWarmup === "function") {
-        natureSystem.setWarmup(true, camera);
-        naturePsoWarmFrames = 1;
-      }
-      natureSystem.update(0, sky.getNightFactor(), simElapsed, camera.position);
-      updateShadowCulling();
+      await mountTreesAndTraffic(!legacyGtaEnabled);
     } catch (err) {
-      console.warn("Wave A treesAndTraffic failed:", err);
+      console.warn("Wave A lightweight trees failed:", err);
     }
 
-    await yieldBreath(220);
-
-    try {
-      const { buildStreetFurniture } = await import("./world/streetFurniture.js");
-      const sys = await buildStreetFurniture("/data/street_props.bin", {
-        sampleTerrain: terrain.sample,
-        trafficGraph: trafficGraphRaw || undefined,
-        // Keep sidewalksGeo CPU arrays live until streetFurniture consumes them (avoids duplicate 70 MB fetch!).
-        sidewalksGeo: sidewalksGeo?.getAttribute("position")?.array ? sidewalksGeo : undefined,
-      });
-      await yieldQuiet();
-      streetSystem = sys;
-      lastStreetShadowsOn = true;
-      streetSystem.group.visible = detailsOn;
-      await compileObjectParallelAsync(streetSystem.group, scene);
-      cityRoot.add(streetSystem.group);
-      registerStreetZoneMeshes(streetSystem.group, false);
-      // Register 20,794 destructible street props & 860 knockable parked cars into World Physics!
-      if (typeof streetSystem.getDestructiblePropData === "function") {
-        worldPhysics.registerStreetProps(streetSystem.getDestructiblePropData(), streetSystem);
-      }
-      if (typeof streetSystem.getParkedCarColliderData === "function") {
-        worldPhysics.registerParkedCars(streetSystem.getParkedCarColliderData(), streetSystem);
-        parkedCarsRegisteredInWorldPhysics = true;
-      }
-      if (buildingDestruction && typeof buildingDestruction.setStreetSystem === "function") {
-        buildingDestruction.setStreetSystem(streetSystem);
-      }
-      // Catch-up: hide storefronts/awnings ONLY under base-collapsed buildings (`baseIntact !== true`)
-      if (buildingDestruction && typeof buildingDestruction.getDestroyedBuildings === "function") {
-        const destroyed = buildingDestruction.getDestroyedBuildings();
-        for (let i = 0; i < destroyed.length; i++) {
-          const d = destroyed[i];
-          if (
-            d &&
-            d.baseIntact !== true &&
-            d.isBaseCollapse !== false &&
-            (d.state === "toppling" || d.state === "collapsed")
-          ) {
-            hideStreetPropsForBuilding(d.bin, d);
-          }
-        }
-      }
-      // Keep streetSystem strictly hidden at opening aerial altitude (>220m AGL) to avoid +3.0M tri spikes!
-      const camAglStreet = camera.position.y - terrain.sample(camera.position.x, camera.position.z);
-      if (camAglStreet <= 220.0) {
-        streetPsoWarmFrames = 1;
-      }
-      updateShadowCulling();
-      if (typeof streetSystem.count === "number" && streetSystem.count > 0) {
-        liveStreetPropCount = streetSystem.count;
-        updateCityStatsLine();
-      }
-    } catch (err) {
-      console.warn("Wave A streetFurniture failed:", err);
-    } finally {
-      if (sidewalksGeo) {
-        releaseGeometryCpuArrays(sidewalksGeo);
-      }
-      if (sidewalksTiled) {
-        sidewalksTiled.releaseIndexCpu();
-      }
-    }
-
-    await yieldBreath(220);
-
-    try {
-      const { buildRooftopDetails } = await import("./world/rooftopDetails.js");
-      const sys = await buildRooftopDetails("/data/rooftops.bin");
-      await yieldQuiet();
-      rooftopSystem = sys;
-      rooftopSystem.group.visible = detailsOn;
-      await compileObjectParallelAsync(rooftopSystem.group, scene);
-      cityRoot.add(rooftopSystem.group);
-      if (typeof rooftopSystem.hidePropsInFootprint === "function" && pendingHiddenRooftops.size > 0) {
-        for (const entry of pendingHiddenRooftops.values()) {
-          rooftopSystem.hidePropsInFootprint(
-            entry.bin,
-            entry.cx,
-            entry.cz,
-            entry.halfW,
-            entry.halfD,
-            entry.cosRot,
-            entry.sinRot,
-            2.5,
-            entry.minY
-          );
-        }
-      }
-      registerShadowMeshList(rooftopSystem.group, rooftopShadowMeshes);
-      lastRooftopShadowCast = true;
-      sky.invalidateShadows();
-      updateShadowCulling();
-      if (typeof rooftopSystem.count === "number" && rooftopSystem.count > 0) {
-        liveRooftopPropCount = rooftopSystem.count;
-        updateCityStatsLine();
-      }
-    } catch (err) {
-      console.warn("Wave A rooftopDetails failed:", err);
-    }
-
-    window.__NYC_STREAM_STATE__.livingReady = true;
-
-    // Deferred Midtown 5th Ave collision grid prewarm after Wave A completes (keeps t=+1.0s at locked 60 FPS)
-    if (playerVehicle && typeof playerVehicle.prewarmCollisionAround === "function") {
-      await yieldBreath(200);
-      try {
-        playerVehicle.prewarmCollisionAround(FIFTH_42_FALLBACK.x, FIFTH_42_FALLBACK.z);
-      } catch (err) {
-        console.warn("[Prewarm] collision grid skipped:", err);
-      }
-    }
-
-    // Kick background multi-core FXC compilation for street/destruction shaders DURING Wave B I/O
-    // so `v17-dmg` (exact USE_SHADOWMAP match!), `roadMarkings`, `medians`, and VFX compile for free!
+    // Background multi-core FXC compilation for destruction/tactical shaders
     try {
       const dmgProxyGeo = new THREE.BufferGeometry();
       dmgProxyGeo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(9), 3));
@@ -8671,7 +9001,6 @@ async function initApp() {
       dmgProxyMesh.receiveShadow = true;
       dmgProxyMesh.castShadow = true;
       kickCompileObject(dmgProxyMesh, scene);
-      // Defer tactical v18-xray shader compile to Wave B background right beside v18-dmg!
       if (!tacticalBuildingMat) tacticalBuildingMat = createTacticalBuildingMaterial(buildingMat);
       const xrayProxyMesh = new THREE.Mesh(dmgProxyGeo, tacticalBuildingMat);
       xrayProxyMesh.receiveShadow = true;
@@ -8689,56 +9018,20 @@ async function initApp() {
       console.warn("[ParallelPSO] background kick skipped:", bgCompileErr);
     }
 
-    // Wave B: Stream remaining outer building chunks 1 at a time with quiet breathing pauses & single shadow refresh!
-    let anyWaveBInShadow = false;
-    const waveBShadowBounds = typeof sky.getShadowBounds === "function" ? sky.getShadowBounds() : null;
-    for (let i = 0; i < outerChunks.length; i++) {
-      const ch = outerChunks[i];
-      let geo = null;
-      try {
-        geo = await loadBinaryGeometry(`/${ch.file}`, ch.bbox);
-      } catch (err) {
-        console.warn(`Outer chunk ${ch.file} failed:`, err);
-      }
-
-      await yieldQuiet();
-      attachBuildingChunk(ch, geo);
-      updateShadowCulling();
-      if (waveBShadowBounds && ch.bbox) {
-        const b = ch.bbox;
-        const minSX = waveBShadowBounds.cx - waveBShadowBounds.halfExtent;
-        const maxSX = waveBShadowBounds.cx + waveBShadowBounds.halfExtent;
-        const minSZ = waveBShadowBounds.cz - waveBShadowBounds.halfExtent;
-        const maxSZ = waveBShadowBounds.cz + waveBShadowBounds.halfExtent;
-        if (b[3] >= minSX && b[0] <= maxSX && b[5] >= minSZ && b[2] <= maxSZ) {
-          anyWaveBInShadow = true;
-        }
-      }
-      window.__NYC_STREAM_STATE__.loadedChunks = loadedChunks;
-      if (streamingPillText) {
-        streamingPillText.textContent = `流式加载外围街区 ${loadedChunks}/${totalChunks}...`;
-      }
-      if (buildingDestruction && typeof buildingDestruction.setBuildingChunkMeshes === "function") {
-        buildingDestruction.setBuildingChunkMeshes(buildingChunkMeshes);
-      }
-      if (i + 1 < outerChunks.length) {
-        await yieldBreath(120);
-      }
+    // Stream strictly chunks near active sector (<= MAX_RESIDENT_CHUNKS), leave distant chunks unloaded until visited!
+    const actSec = crisisSectors.getSector(crisisSectors.getActiveSectorId());
+    if (actSec) {
+      updateBuildingChunkStreaming(actSec.x, actSec.z, 120, simElapsed, true);
     }
 
-    await pollProgramsReadyAsync(18000);
     bootMetrics.fullStreamMs = Math.round(performance.now() - bootT0);
-    window.__NYC_STREAM_STATE__.loadedChunks = loadedChunks;
+    window.__NYC_STREAM_STATE__.loadedChunks = loadedChunkMap.size;
     window.__NYC_STREAM_STATE__.done = true;
     window.__NYC_STREAMING_DONE__ = true;
-    if (anyWaveBInShadow) {
-      sky.invalidateShadows();
-      forceShadowNow = true;
-    }
 
     if (streamingPill) streamingPill.classList.add("done");
     if (streamingPillText) {
-      streamingPillText.textContent = `曼哈顿全岛 ${loadedChunks}/${totalChunks} 已就绪`;
+      streamingPillText.textContent = `低内存流式就绪 (${loadedChunkMap.size}/${totalChunks} 活跃区块)`;
     }
     setTimeout(() => streamingPill && streamingPill.classList.add("fade-out"), 1400);
     setTimeout(() => streamingPill && streamingPill.classList.add("hidden"), 1950);
@@ -8822,6 +9115,7 @@ async function initApp() {
     nearbyVehicles: _nearbyVehBuf,
     missionWaypoint: null,
     pursuitBlips: _emptyBlips,
+    cityWarBlips: _emptyBlips,
     wantedStars: 0,
     dt: 1 / 60,
   };
@@ -8926,6 +9220,13 @@ async function initApp() {
     } else if (onFootNow) {
       activeCharSt = playerCharacter.update(dt, elapsed);
       camCtrl.orbit.target.set(activeCharSt.x, activeCharSt.y + 1.4, activeCharSt.z);
+      if (possessedMobileSquadIdx >= 0 && tacticalUnits) {
+        tacticalUnits.setPossessedSquad(possessedMobileSquadIdx, {
+          x: activeCharSt.x,
+          z: activeCharSt.z,
+          yaw: activeCharSt.camYaw ?? activeCharSt.yaw ?? 0,
+        });
+      }
       if (isPrimaryFireHeld && !(gtaSmartphone && gtaSmartphone.isOpen())) {
         fireCurrentWeapon(true);
       }
@@ -9064,17 +9365,34 @@ async function initApp() {
     if (elevatedHighways && elevatedHighways.group.visible) elevatedHighways.update(nightFactor, elapsed);
     if (tunnelsSystem && tunnelsSystem.group.visible) tunnelsSystem.update(nightFactor, elapsed);
     crisisSectors.update(dt, elapsed, nightFactor, camera.position);
+    const _actSecIdLoop = crisisSectors.getActiveSectorId();
+    const _actSecLoop = crisisSectors.getSector(_actSecIdLoop);
     if (zombieHorde && tacticalUnits && !(tacticalPaused && camCtrl.getMode() === "tactical")) {
       zombieHorde.update(
         dt,
         elapsed,
         tacticalUnits.getSquadStates(),
         tacticalUnits.getBarricades(),
-        crisisSectors.getSector(crisisSectors.getActiveSectorId())
+        _actSecLoop,
+        tacticalUnits.getObjectives()
       );
     }
     tacticalUnits.update(dt, elapsed, nightFactor, tacticalPaused && camCtrl.getMode() === "tactical", camera);
+    if (cityWarSim && !(tacticalPaused && camCtrl.getMode() === "tactical")) {
+      cityWarSim.update(dt, elapsed, _actSecIdLoop, _actSecLoop, zombieHorde, tacticalUnits, camera);
+    }
     updateTacticalRevealChunks();
+    const _streamCamAGL = Math.max(0.0, camera.position.y - terrain.sample(camera.position.x, camera.position.z));
+    if (drivingNow && activeTel) {
+      updateBuildingChunkStreaming(activeTel.x, activeTel.z, _streamCamAGL, elapsed);
+    } else if (onFootNow && activeCharSt) {
+      updateBuildingChunkStreaming(activeCharSt.x, activeCharSt.z, _streamCamAGL, elapsed);
+    } else if (camCtrl.getMode() === "tactical") {
+      const _sf = camCtrl.getTacticalFocus();
+      updateBuildingChunkStreaming(_sf.x, _sf.z, _streamCamAGL, elapsed);
+    } else {
+      updateBuildingChunkStreaming(camCtrl.orbit.target.x, camCtrl.orbit.target.z, _streamCamAGL, elapsed);
+    }
     if (tacticalHud) {
       tacticalHud.update(
         tacticalUnits,
@@ -9082,7 +9400,14 @@ async function initApp() {
         camera,
         drivingNow ? "drive" : onFootNow ? "character" : camCtrl.getMode(),
         camCtrl.isTacticalAtlas(),
-        zombieHorde
+        zombieHorde,
+        {
+          cityWarSim,
+          getMemoryStats,
+          possessedSquadIdx: possessedMobileSquadIdx,
+          viewMode: playerCharacter ? playerCharacter.getViewMode() : "fps",
+          playerPos: activeCharSt,
+        }
       );
     }
     const _tacActiveLoop = camCtrl.getMode() === "tactical";
@@ -9218,6 +9543,10 @@ async function initApp() {
       _radarState.pursuitBlips =
         natureSystem && typeof natureSystem.getPursuitBlips === "function"
           ? natureSystem.getPursuitBlips()
+          : _emptyBlips;
+      _radarState.cityWarBlips =
+        cityWarSim && typeof cityWarSim.getRadarBlips === "function"
+          ? cityWarSim.getRadarBlips()
           : _emptyBlips;
       _radarState.wantedStars = radarWantedStars;
       _radarState.dt = radarUrgent && radarAccumSec < 0.001 ? dt : radarAccumSec;

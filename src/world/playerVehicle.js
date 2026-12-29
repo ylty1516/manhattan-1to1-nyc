@@ -2248,7 +2248,7 @@ function createCollisionWorld() {
     if (!mesh || !mesh.geometry) return 0;
     const pos = mesh.geometry.getAttribute("position");
     const nrm = mesh.geometry.getAttribute("normal");
-    if (!pos || pos.count < 3) return 0;
+    if (!pos || !pos.array || pos.count < 3) return 0;
 
     if (applyWorldMatrix) {
       mesh.updateMatrixWorld(true);
@@ -2335,6 +2335,13 @@ function createCollisionWorld() {
   function registerBuildingChunk(mesh) {
     if (!mesh || indexedChunkSet.has(mesh)) return;
     if (registeredChunks.indexOf(mesh) === -1) registeredChunks.push(mesh);
+  }
+
+  function unregisterBuildingChunk(mesh) {
+    if (!mesh) return;
+    const idx = registeredChunks.indexOf(mesh);
+    if (idx !== -1) registeredChunks.splice(idx, 1);
+    indexedChunkSet.delete(mesh);
   }
 
   function registerHeroGroup(heroGroup) {
@@ -2734,6 +2741,7 @@ function createCollisionWorld() {
     addOBBList,
     insertWallSegment,
     registerBuildingChunk,
+    unregisterBuildingChunk,
     registerHeroGroup,
     indexLandSeawall,
     ensureFallbackShorelineWalls,
@@ -6046,6 +6054,7 @@ export function createPlayerVehicle(options = {}) {
       substeps: lastSubstepCount,
     }),
     registerBuildingChunk: (mesh) => colWorld.registerBuildingChunk(mesh),
+    unregisterBuildingChunk: (mesh) => colWorld.unregisterBuildingChunk(mesh),
     addBuildingOBBs: (obbs) => colWorld.addOBBList(obbs),
     setHeroGroup: (grp) => colWorld.registerHeroGroup(grp),
     setLandMesh: (mesh) => colWorld.indexLandSeawall(mesh),

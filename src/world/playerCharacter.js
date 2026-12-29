@@ -60,6 +60,12 @@ const ADS_PIVOT_Y = 1.52;
 const MIN_PITCH = -1.08;
 const MAX_PITCH = 1.12;
 const DEFAULT_RESTORE_FOV = 48.0;
+const DEFAULT_RESTORE_NEAR = 0.85;
+const FPS_EYE_HEIGHT = 1.62;
+const FPS_HIP_FOV = 72.0;
+const FPS_ADS_FOV = 50.0;
+const FPS_NEAR = 0.12;
+const TPS_NEAR = 0.35;
 
 const VALID_WEAPONS = Object.freeze(["fists", "pistol", "rifle", "shotgun", "rpg", "c4"]);
 
@@ -390,6 +396,31 @@ export function createPlayerCharacter(options = {}) {
   }
   actorPivot.add(weaponMount);
 
+  // Camera-locked 1-DC FPS weapon viewmodel (shares exact geometry & materials from weaponArsenal!)
+  const fpsWeaponRoot = new THREE.Group();
+  fpsWeaponRoot.name = "ProtagonistFPSWeaponRoot";
+  fpsWeaponRoot.visible = false;
+  rootGroup.add(fpsWeaponRoot);
+  const fpsWeaponMount = new THREE.Group();
+  fpsWeaponMount.name = "ProtagonistFPSWeaponMount";
+  fpsWeaponRoot.add(fpsWeaponMount);
+  const fpsWeaponMeshes = {};
+  for (let i = 0; i < VALID_WEAPONS.length; i++) {
+    const id = VALID_WEAPONS[i];
+    if (id === "fists") continue;
+    const src = weaponArsenal.meshes[id];
+    if (!src) continue;
+    const fm = new THREE.Mesh(src.geometry, src.material);
+    fm.name = `ProtagonistFPSWeapon_${id}`;
+    fm.castShadow = false;
+    fm.receiveShadow = false;
+    fm.frustumCulled = false;
+    fm.renderOrder = 50;
+    fm.visible = false;
+    fpsWeaponMount.add(fm);
+    fpsWeaponMeshes[id] = fm;
+  }
+
   // Mixamo rig state (populated asynchronously when GLB resolves)
   let rigLoaded = false;
   let rigPivot = null;
@@ -470,6 +501,8 @@ export function createPlayerCharacter(options = {}) {
   let forcedAiming = false;
   let isAiming = false;
   let adsBlend = 0.0;
+  let viewMode = options.viewMode === "fps" ? "fps" : "tps";
+  let fpsBobPhase = 0.0;
   let fireStanceTimer = 0.0;
   let recoilKick = 0.0;
   let meleeTimer = 0.0;
@@ -559,6 +592,7 @@ export function createPlayerCharacter(options = {}) {
     aimDir: _aimDir,
     muzzlePos: _muzzlePos,
     adsBlend: 0,
+    viewMode,
     onElevated: false,
     inTunnel: false,
     surfaceType: "sidewalk",
@@ -1115,6 +1149,14 @@ export function createPlayerCharacter(options = {}) {
       const id = VALID_WEAPONS[i];
       const m = weaponArsenal.meshes[id];
       if (m) m.visible = id === weaponId;
+      const fm = fpsWeaponMeshes[id];
+      if (fm) fm.visible = id === weaponId;
+    }
+    if (fpsWeaponRoot) {
+      fpsWeaponRoot.visible = active && viewMode === "fps" && weaponId !== "fists";
+    }
+    if (actorPivot) {
+      actorPivot.visible = !(active && viewMode === "fps");
     }
   }
 
@@ -1429,17 +1471,95 @@ export function createPlayerCharacter(options = {}) {
     adsBlend += (targetAds - adsBlend) * adsAlpha;
     if (Math.abs(adsBlend - targetAds) < 0.001) adsBlend = targetAds;
 
-    const desiredDist = lerp(HIP_CAM_DIST, ADS_CAM_DIST, adsBlend);
-    const shoulder = lerp(HIP_SHOULDER, ADS_SHOULDER, adsBlend);
-    const pivotY = lerp(HIP_PIVOT_Y, ADS_PIVOT_Y, adsBlend);
-    const targetFov = lerp(HIP_FOV, ADS_FOV, adsBlend);
-
     // Camera look unit direction from (camYaw, camPitch)
     const cosP = Math.cos(camPitch);
     const sinP = Math.sin(camPitch);
     const lookX = Math.sin(camYaw) * cosP;
     const lookY = sinP;
     const lookZ = Math.cos(camYaw) * cosP;
+
+    // Subtle organic camera shake impulse on weapon recoil / RPG / C4 explosions
+    let shX = 0;
+    let shY = 0;
+    if (camShake > 0.001) {
+      shX = Math.sin(idleClock * 61.0) * camShake * 0.22;
+      shY = Math.cos(idleClock * 77.0) * camShake * 0.18;
+      camShake = Math.max(0.0, camShake - dt * 2.2);
+    }
+
+    if (viewMode === "fps") {
+      if (actorPivot.visible) actorPivot.visible = false;
+      const targetFov = lerp(FPS_HIP_FOV, FPS_ADS_FOV, adsBlend);
+      const ex = posX + shX * 0.45;
+      const ey = posY + FPS_EYE_HEIGHT + shY * 0.45;
+      const ez = posZ;
+      _camPos.set(ex, ey, ez);
+      _camLook.set(ex + lookX * 45.0, ey + lookY * 45.0, ez + lookZ * 45.0);
+      _aimOrigin.copy(_camPos);
+      _aimDir.set(lookX, lookY, lookZ).normalize();
+
+      if (camera && active) {
+        if (!camSnapped) {
+          currentFov = targetFov;
+          camSnapped = true;
+        } else {
+          currentFov += (targetFov - currentFov) * adsAlpha;
+        }
+        camera.position.copy(_camPos);
+        let projDirty = false;
+        if (Math.abs(camera.fov - currentFov) > 0.05) {
+          camera.fov = currentFov;
+          projDirty = true;
+        }
+        if (Number.isFinite(camera.near) && Math.abs(camera.near - FPS_NEAR) > 0.005) {
+          camera.near = FPS_NEAR;
+          projDirty = true;
+        }
+        if (projDirty) camera.updateProjectionMatrix();
+        camera.lookAt(_camLook);
+        camera.updateMatrixWorld();
+        _aimOrigin.copy(camera.position);
+
+        const showVm = weaponId !== "fists" && Boolean(fpsWeaponMeshes[weaponId]);
+        fpsWeaponRoot.visible = showVm;
+        if (showVm) {
+          const horizSpd = Math.hypot(velX, velZ);
+          const bobAmt = isGrounded && horizSpd > 0.35 ? clamp(horizSpd / 6.0, 0.0, 1.0) * (1.0 - adsBlend * 0.65) : 0.0;
+          if (bobAmt > 0.001) fpsBobPhase += dt * (4.8 + horizSpd * 0.9);
+          const bobX = Math.sin(fpsBobPhase) * 0.009 * bobAmt;
+          const bobY = Math.abs(Math.cos(fpsBobPhase)) * 0.011 * bobAmt;
+          fpsWeaponRoot.position.copy(camera.position);
+          fpsWeaponRoot.quaternion.copy(camera.quaternion);
+          fpsWeaponMount.position.set(
+            lerp(0.19, 0.0, adsBlend) + bobX,
+            lerp(-0.17, -0.14, adsBlend) + bobY - recoilKick * 0.016,
+            lerp(-0.40, -0.32, adsBlend) + recoilKick * 0.048
+          );
+          fpsWeaponMount.rotation.set(recoilKick * 0.11, Math.PI, 0, "YXZ");
+          fpsWeaponRoot.updateMatrixWorld(true);
+          if (weaponId === "c4") {
+            const blink = Math.sin(idleClock * 14.0) > 0.0 ? 1.0 : 0.15;
+            weaponArsenal.c4LedMat.emissiveIntensity = 0.25 + blink * 1.45;
+          }
+          const fm = fpsWeaponMeshes[weaponId];
+          const mOff = weaponArsenal.muzzleOffsets[weaponId] || weaponArsenal.muzzleOffsets.fists;
+          _muzzlePos.copy(mOff).applyMatrix4(fm.matrixWorld);
+        } else {
+          _muzzlePos.set(ex + lookX * 0.45, ey - 0.12 + lookY * 0.45, ez + lookZ * 0.45);
+        }
+      }
+      _state.viewMode = "fps";
+      return;
+    }
+
+    if (!actorPivot.visible && active) actorPivot.visible = true;
+    if (fpsWeaponRoot.visible) fpsWeaponRoot.visible = false;
+    _state.viewMode = "tps";
+
+    const desiredDist = lerp(HIP_CAM_DIST, ADS_CAM_DIST, adsBlend);
+    const shoulder = lerp(HIP_SHOULDER, ADS_SHOULDER, adsBlend);
+    const pivotY = lerp(HIP_PIVOT_Y, ADS_PIVOT_Y, adsBlend);
+    const targetFov = lerp(HIP_FOV, ADS_FOV, adsBlend);
 
     // Right shoulder vector: fwd × up = (-cos(camYaw), 0, sin(camYaw))
     const rightX = -Math.cos(camYaw);
@@ -1483,15 +1603,6 @@ export function createPlayerCharacter(options = {}) {
 
     const actualDist = desiredDist * camArmScale;
 
-    // Subtle organic camera shake impulse on weapon recoil / RPG / C4 explosions
-    let shX = 0;
-    let shY = 0;
-    if (camShake > 0.001) {
-      shX = Math.sin(idleClock * 61.0) * camShake * 0.22;
-      shY = Math.cos(idleClock * 77.0) * camShake * 0.18;
-      camShake = Math.max(0.0, camShake - dt * 2.2);
-    }
-
     let cx = _camSmoothPivot.x - lookX * actualDist + shX;
     let cy = _camSmoothPivot.y - lookY * actualDist + shY;
     let cz = _camSmoothPivot.z - lookZ * actualDist;
@@ -1520,15 +1631,17 @@ export function createPlayerCharacter(options = {}) {
         currentFov += (targetFov - currentFov) * adsAlpha;
       }
       camera.position.copy(_camPos);
+      let projDirty = false;
       if (Math.abs(camera.fov - currentFov) > 0.05) {
         camera.fov = currentFov;
-        camera.updateProjectionMatrix();
+        projDirty = true;
       }
-      // Keep near plane tight for crisp close-up character & weapon Early-Z!
-      if (Number.isFinite(camera.near) && camera.near > 0.40) {
-        camera.near = 0.35;
-        camera.updateProjectionMatrix();
+      // Keep near plane tight for crisp close-up character & weapon Early-Z (restore from FPS 0.12m)!
+      if (Number.isFinite(camera.near) && Math.abs(camera.near - TPS_NEAR) > 0.01) {
+        camera.near = TPS_NEAR;
+        projDirty = true;
       }
+      if (projDirty) camera.updateProjectionMatrix();
       camera.lookAt(_camLook);
       camera.updateMatrixWorld();
       // Keep aimOrigin locked to rendered camera position for 0-parallax crosshair hits!
@@ -2190,10 +2303,20 @@ export function createPlayerCharacter(options = {}) {
     recoilKick = 0.0;
     meleeTimer = 0.0;
     clearInputs();
+    fpsWeaponRoot.visible = false;
+    actorPivot.visible = true;
     exitPointerLock();
-    if (camera && Number.isFinite(camera.fov) && Math.abs(camera.fov - DEFAULT_RESTORE_FOV) > 0.1) {
-      camera.fov = DEFAULT_RESTORE_FOV;
-      camera.updateProjectionMatrix();
+    if (camera) {
+      let restoreProj = false;
+      if (Number.isFinite(camera.fov) && Math.abs(camera.fov - DEFAULT_RESTORE_FOV) > 0.1) {
+        camera.fov = DEFAULT_RESTORE_FOV;
+        restoreProj = true;
+      }
+      if (Number.isFinite(camera.near) && camera.near < DEFAULT_RESTORE_NEAR - 0.01) {
+        camera.near = DEFAULT_RESTORE_NEAR;
+        restoreProj = true;
+      }
+      if (restoreProj) camera.updateProjectionMatrix();
     }
     _state.active = false;
     _state.isAiming = false;
@@ -2356,11 +2479,31 @@ export function createPlayerCharacter(options = {}) {
     if (typeof cbs.onModeChange === "function") onModeChangeCb = cbs.onModeChange;
   }
 
+  function setViewMode(mode) {
+    const clean = mode === "fps" ? "fps" : "tps";
+    if (viewMode === clean) return viewMode;
+    viewMode = clean;
+    camSnapped = false;
+    syncWeaponVisibility();
+    if (active) updateCamera(1 / 60);
+    _state.viewMode = viewMode;
+    return viewMode;
+  }
+
+  function toggleViewMode() {
+    return setViewMode(viewMode === "fps" ? "tps" : "fps");
+  }
+
+  function getViewMode() {
+    return viewMode;
+  }
+
   function getStats() {
     const weaponVisible = weaponId !== "fists" && Boolean(weaponArsenal.meshes[weaponId]);
-    const activeDrawCalls = active ? 1 + (weaponVisible ? 1 : 0) : 0;
+    const activeDrawCalls = active ? (viewMode === "fps" ? (weaponVisible ? 1 : 0) : 1 + (weaponVisible ? 1 : 0)) : 0;
     return {
       active,
+      viewMode,
       rigLoaded,
       weaponId,
       activeDrawCalls,
@@ -2419,6 +2562,9 @@ export function createPlayerCharacter(options = {}) {
     },
     setWeapon,
     getWeapon: () => weaponId,
+    setViewMode,
+    toggleViewMode,
+    getViewMode,
     setAiming,
     toggleAiming,
     isAiming: () => isAiming,
