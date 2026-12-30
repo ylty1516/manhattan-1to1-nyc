@@ -481,15 +481,13 @@ export function createSubwayDungeon({
   }
 
   function setVisibleForContext(playerPos, isCommanderView) {
-    if (isCommanderView) {
+    if (isCommanderView || !playerPos) {
       undergroundGroup.visible = false;
       return;
     }
-    if (!playerPos) {
-      undergroundGroup.visible = false;
-      return;
-    }
-    undergroundGroup.visible = isPointInSubway(playerPos.x, playerPos.z, playerPos.y) || Math.hypot(playerPos.x - ax, playerPos.z - az) <= 130.0;
+    undergroundGroup.visible =
+      isPointInSubway(playerPos.x, playerPos.z, playerPos.y) ||
+      Math.hypot(playerPos.x - kioskX, playerPos.z - kioskZ) <= 22.0;
   }
 
   function dispose() {

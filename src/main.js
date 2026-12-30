@@ -8,6 +8,7 @@ import {
   getReleasedCpuBytes,
   getScheduledCpuReleaseBytes,
   getNyc3LoadedCount,
+  attachPerAttributeCpuRelease,
 } from "./loaders/binaryLoader.js";
 import { createSkySystem, MOOD_PRESETS } from "./shaders/skySystem.js";
 import { createCloudSystem } from "./shaders/cloudSystem.js";
@@ -2180,9 +2181,9 @@ async function initApp() {
     targetFps: 60,
     locked: true,
     adaptiveScale: true,
-    scaleSteps: isIntegratedGpu ? [1.0, 0.94, 0.88] : [1.0, 0.94, 0.88, 0.85],
-    scaleDownHoldMs: isIntegratedGpu ? 500 : 450,
-    scaleCooldownMs: isIntegratedGpu ? 1200 : 1500,
+    scaleSteps: isIntegratedGpu ? [1.0, 0.90, 0.82, 0.75] : [1.0, 0.94, 0.88, 0.85],
+    scaleDownHoldMs: isIntegratedGpu ? 450 : 450,
+    scaleCooldownMs: isIntegratedGpu ? 1000 : 1500,
   });
   framePacer.applyScaleToRenderer(
     renderer,
@@ -2440,6 +2441,13 @@ async function initApp() {
   scene.add(outerBoroughs.group);
   scene.add(worldPhysics.group);
 
+  // Free ~140-180 MB of live JS Heap from static non-raycasted HeroZone_* Mega-Batch meshes after GPU upload!
+  heroSystem.group.traverse((obj) => {
+    if (obj && obj.isMesh && obj.geometry && typeof obj.name === "string" && obj.name.includes("_Mega")) {
+      attachPerAttributeCpuRelease(obj.geometry);
+    }
+  });
+
   // Register bridge tower/anchorage solid pier colliders (80 piers, 100% open vehicular portals!)
   if (typeof bridgeSystem.getBridgePierColliders === "function") {
     worldPhysics.registerSolidPiers(bridgeSystem.getBridgePierColliders());
@@ -2690,7 +2698,9 @@ async function initApp() {
   let flashlightOn = false;
   let crisisVehicleMode = false;
   let lastSubwayAmbushSeed = -1;
-  let lastTankFireMs = 0;
+  let lastTankHeMs = 0;
+  let lastTankCoaxMs = 0;
+  let wasUndergroundSubway = false;
   let tacticalPaused = false;
   let boxSelectStart = null;
   let boxSelectDragging = false;
@@ -3966,6 +3976,9 @@ async function initApp() {
   function compileVehicleRigOnce() {}
 
   function sampleUnifiedSurface(x, z, currentY) {
+    // Always reset zero-GC scratch tunnel/ceiling flags so exiting subway/tunnel never clamps street Y!
+    _groundSurfOut.inTube = false;
+    _groundSurfOut.ceilingY = Infinity;
     if (subwayDungeon && typeof subwayDungeon.sampleSubwaySurface === "function") {
       const sub = subwayDungeon.sampleSubwaySurface(x, z, currentY);
       if (sub && sub.onSubway && Number.isFinite(sub.y)) {
@@ -4210,6 +4223,7 @@ async function initApp() {
 
   l4dInfectedPool = createL4DInfectedPool({
     sampleTerrain: terrain.sample,
+    maxActors: isIntegratedGpu ? 10 : 16,
   });
   cityRoot.add(l4dInfectedPool.group);
 
@@ -4335,8 +4349,13 @@ async function initApp() {
     if (!isDriving() || !crisisVehicleMode) return { ok: false, reason: "not_in_crisis_vehicle" };
     const nowMs = performance.now();
     const cdMs = isCoax ? 110 : 1800;
-    if (nowMs - lastTankFireMs < cdMs) return { ok: false, reason: "cooldown" };
-    lastTankFireMs = nowMs;
+    if (isCoax) {
+      if (nowMs - lastTankCoaxMs < cdMs) return { ok: false, reason: "cooldown" };
+      lastTankCoaxMs = nowMs;
+    } else {
+      if (nowMs - lastTankHeMs < cdMs) return { ok: false, reason: "cooldown" };
+      lastTankHeMs = nowMs;
+    }
     try { drivingAudio.initOnGesture(); } catch (_) {}
     camera.getWorldDirection(_camForward);
     const sHit = raycastStaticBuildingsFiltered(camera.position, _camForward, 320);
@@ -4409,6 +4428,7 @@ async function initApp() {
       tacticalUnits.setPossessedSquad(-1);
     }
     possessedMobileSquadIdx = -1;
+    wasUndergroundSubway = false;
     document.body.classList.remove("nyc-crisis-possessed");
     if (isOnFoot()) exitCharacterMode("tactical");
     const s = crisisSectors.getSector(crisisSectors.getActiveSectorId());
@@ -4455,6 +4475,7 @@ async function initApp() {
     if (possessedMobileSquadIdx >= 0) {
       tacticalUnits.setPossessedSquad(-1);
       possessedMobileSquadIdx = -1;
+    wasUndergroundSubway = false;
     document.body.classList.remove("nyc-crisis-possessed");
     }
     const s = crisisSectors.activateSector(sectorId);
@@ -6497,11 +6518,11 @@ async function initApp() {
     const cullX = isTacMode ? tf.x : camX;
     const cullZ = isTacMode ? tf.z : camZ;
 
-    // Zero-recompile tactical/aerial shader LOD: full street-eye PBR/doors/parallax/AC at <=85m AGL or zoomed span <45m
+    // Zero-recompile tactical/aerial shader LOD: full street-eye PBR on dGPU, balanced 0.55 on Iris Xe iGPU
     const wantStreetDetail = isTacMode
-      ? (!isTacAtlas && tf && tf.span < 45.0 ? 1.0 : 0.0)
+      ? (!isTacAtlas && tf && tf.span < 45.0 ? (isIntegratedGpu ? 0.55 : 1.0) : 0.0)
       : camAGL <= 85.0
-        ? 1.0
+        ? (isIntegratedGpu ? 0.55 : 1.0)
         : 0.0;
     if (buildingMat?.userData?.uniforms?.uStreetDetailScale) {
       buildingMat.userData.uniforms.uStreetDetailScale.value = wantStreetDetail;
@@ -6528,6 +6549,32 @@ async function initApp() {
           : 520.0
         : 650.0;
 
+    // Guarantee ground layers turn back ON whenever updateShadowCulling runs above ground,
+    // and keep surface world hidden while sealed inside the underground subway chamber!
+    if (wasUndergroundSubway) {
+      if (piersMesh) piersMesh.visible = false;
+      if (oceanPlane) oceanPlane.visible = false;
+      if (lakesMesh) lakesMesh.visible = false;
+      if (heroSystem?.group) heroSystem.group.visible = false;
+      if (elevatedHighways?.group) elevatedHighways.group.visible = false;
+      if (tunnelsSystem?.group) tunnelsSystem.group.visible = false;
+      if (bridgeSystem?.group) bridgeSystem.group.visible = false;
+      if (outerBoroughs?.group) outerBoroughs.group.visible = false;
+      if (cloudSystem?.group) cloudSystem.group.visible = false;
+      if (landTiled) landTiled.setLayerVisible(false);
+      if (parksTiled) parksTiled.setLayerVisible(false);
+      if (roadsTiled) roadsTiled.setLayerVisible(false);
+      if (roadMarkingsTiled) roadMarkingsTiled.setLayerVisible(false);
+      if (sidewalksTiled) sidewalksTiled.setLayerVisible(false);
+      if (mediansTiled) mediansTiled.setLayerVisible(false);
+      for (let bi = 0; bi < buildingChunkMeshes.length; bi++) {
+        buildingChunkMeshes[bi].visible = false;
+      }
+      return;
+    }
+    landTiled.setLayerVisible(true);
+    parksTiled.setLayerVisible(true);
+    roadsTiled.setLayerVisible(true);
     landTiled.updateCulling(cullX, cullZ, groundDist, useFullGround);
     parksTiled.updateCulling(cullX, cullZ, groundDist, useFullGround);
     roadsTiled.updateCulling(cullX, cullZ, groundDist, useFullGround);
@@ -9776,6 +9823,50 @@ async function initApp() {
     }
     if (subwayDungeon) {
       subwayDungeon.setVisibleForContext(_soldierPosLoop, _isCmdViewLoop);
+      // Aggressive Underground Subway Occlusion Culling: hide island surface layers while inside the sealed chamber!
+      const _inSubCull = Boolean(
+        onFootNow &&
+        activeCharSt &&
+        possessedMobileSquadIdx >= 0 &&
+        subwayDungeon.isPointInSubway(activeCharSt.x, activeCharSt.z, activeCharSt.y)
+      );
+      if (_inSubCull !== wasUndergroundSubway) {
+        wasUndergroundSubway = _inSubCull;
+        const vis = !_inSubCull;
+        if (landTiled) landTiled.setLayerVisible(vis);
+        if (parksTiled) parksTiled.setLayerVisible(vis);
+        if (roadsTiled) roadsTiled.setLayerVisible(vis);
+        if (roadMarkingsTiled) roadMarkingsTiled.setLayerVisible(vis);
+        if (sidewalksTiled) sidewalksTiled.setLayerVisible(vis);
+        if (mediansTiled) mediansTiled.setLayerVisible(vis);
+        if (heroSystem?.group) heroSystem.group.visible = vis;
+        if (bridgeSystem?.group) bridgeSystem.group.visible = vis;
+        if (outerBoroughs?.group) outerBoroughs.group.visible = vis;
+        if (elevatedHighways?.group) elevatedHighways.group.visible = vis;
+        if (cloudSystem?.group) cloudSystem.group.visible = vis;
+        if (oceanPlane) oceanPlane.visible = vis;
+        if (lakesMesh) lakesMesh.visible = vis;
+        if (piersMesh) piersMesh.visible = vis;
+        if (tunnelsSystem?.group) tunnelsSystem.group.visible = vis;
+        if (tacticalUnits?.group) tacticalUnits.group.visible = vis;
+        if (!vis) {
+          for (let bi = 0; bi < buildingChunkMeshes.length; bi++) {
+            buildingChunkMeshes[bi].visible = false;
+          }
+        } else {
+          updateShadowCulling();
+        }
+      } else if (_inSubCull) {
+        if (landTiled) landTiled.setLayerVisible(false);
+        if (roadsTiled) roadsTiled.setLayerVisible(false);
+        if (roadMarkingsTiled) roadMarkingsTiled.setLayerVisible(false);
+        if (sidewalksTiled) sidewalksTiled.setLayerVisible(false);
+        if (heroSystem?.group) heroSystem.group.visible = false;
+        if (elevatedHighways?.group) elevatedHighways.group.visible = false;
+        for (let bi = 0; bi < buildingChunkMeshes.length; bi++) {
+          buildingChunkMeshes[bi].visible = false;
+        }
+      }
     }
     if (airdropSystem) {
       airdropSystem.update(dt, elapsed);

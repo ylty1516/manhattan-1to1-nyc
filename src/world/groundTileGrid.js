@@ -200,6 +200,12 @@ export function createTiledGroundLayer(name, geo, mat, options = {}) {
       }
     });
 
+    // If `geo` already had an index buffer (NYC3!), replace it with `sharedIndex` so Three.js
+    // never uploads two duplicate island-wide index buffers into GPU VRAM (fullMesh still draws all tris!).
+    if (geo.index) {
+      geo.setIndex(sharedIndex);
+    }
+
     const attrKeys = Object.keys(geo.attributes);
     for (let i = 0; i < activeCells.length; i++) {
       const cell = activeCells[i];

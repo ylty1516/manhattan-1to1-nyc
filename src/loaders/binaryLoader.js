@@ -26,51 +26,44 @@ export function getNyc3LoadedCount() {
 }
 
 /**
- * Schedules ONE deferred geometry-wide CPU typed-array release right after WebGL2 finishes uploading
- * the first draw call's active attributes. Nulls EVERY attribute AND `geo.index` (including unused
- * attributes like `color` or `uv` whose shaders omit them) so NO typed-array view pins the shared
- * fetch `ArrayBuffer` in V8 Heap!
+ * Schedules safe PER-ATTRIBUTE (and per-index) CPU typed-array release via Three.js r172 `onUpload`.
+ * NEVER nulls sibling attributes or `geo.index` inside `position.onUpload` — a shadow pass or partial
+ * tiled draw may upload `position` before `normal`/`uv`/`color`/`index`, which otherwise crashes
+ * `WebGLAttributes.update` with `TypeError: Cannot read properties of null (reading 'byteLength')`!
  */
-function attachGeometryCpuRelease(geo) {
-  if (!geo || !geo.attributes) return;
-  const targets = [];
-  let totalBytes = 0;
-  for (const key of Object.keys(geo.attributes)) {
-    const attr = geo.attributes[key];
-    if (attr && attr.array) {
-      targets.push(attr);
-      totalBytes += attr.array.byteLength || 0;
-    }
-  }
-  if (geo.index && geo.index.array) {
-    targets.push(geo.index);
-    totalBytes += geo.index.array.byteLength || 0;
-  }
-  if (targets.length === 0) return;
-
-  scheduledCpuReleaseBytes += totalBytes;
-  let released = false;
-  function releaseAll() {
-    if (released) return;
-    released = true;
-    for (let i = 0; i < targets.length; i++) {
-      const a = targets[i];
-      if (a && a.array) {
-        releasedCpuBytes += a.array.byteLength || 0;
-        a.array = null;
+export function attachPerAttributeCpuRelease(geo) {
+  if (!geo || !geo.attributes) return 0;
+  let scheduled = 0;
+  const hookAttr = (attr) => {
+    if (!attr || !attr.array || attr.userData?._cpuReleaseHooked) return;
+    attr.userData = attr.userData || {};
+    attr.userData._cpuReleaseHooked = true;
+    const bytes = attr.array.byteLength || 0;
+    scheduled += bytes;
+    scheduledCpuReleaseBytes += bytes;
+    let released = false;
+    attr.onUpload(function () {
+      if (released) return;
+      released = true;
+      if (this.array) {
+        releasedCpuBytes += this.array.byteLength || 0;
+        this.array = null;
       }
-    }
-    if (geo.userData) geo.userData.cpuPositionReleased = true;
+    });
+  };
+  for (const key of Object.keys(geo.attributes)) {
+    hookAttr(geo.attributes[key]);
   }
-
-  const triggerAttr = geo.attributes.position || targets[0];
-  triggerAttr.onUpload(() => {
-    // Wait until the current draw call finishes uploading any sibling attributes & index buffer.
-    if (typeof setTimeout === "function") setTimeout(releaseAll, 0);
-    else queueMicrotask(releaseAll);
-  });
+  if (geo.index) {
+    hookAttr(geo.index);
+  }
   geo.userData.releaseCpuAfterUpload = true;
   geo.userData.cpuPositionReleased = true;
+  return scheduled;
+}
+
+function attachGeometryCpuRelease(geo) {
+  return attachPerAttributeCpuRelease(geo);
 }
 
 /**

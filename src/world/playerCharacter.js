@@ -2216,8 +2216,13 @@ export function createPlayerCharacter(options = {}) {
       bodyYaw = wrapAnglePi(yaw);
       camYaw = bodyYaw;
     }
+    // Clear previous underground/tunnel ceiling clamp before querying the new spawn surface!
+    inTunnel = false;
+    tunnelCeilingY = Infinity;
     const surf = querySurface(posX, posZ, Number.isFinite(yHint) ? yHint : posY, _surfScratch);
     posY = Number.isFinite(yHint) ? Math.max(surf.y, yHint) : surf.y;
+    inTunnel = Boolean(surf.inTube);
+    tunnelCeilingY = Number.isFinite(surf.ceilingY) ? surf.ceilingY : Infinity;
     velX = velY = velZ = 0.0;
     isGrounded = true;
     coyoteTimer = 0.1;

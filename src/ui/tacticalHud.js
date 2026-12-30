@@ -599,6 +599,14 @@ body.nyc-crisis-possessed #gta-micro-hint {
   box-shadow: 0 10px 26px rgba(2, 6, 14, 0.5);
   pointer-events: auto;
 }
+@media (max-width: 1380px) {
+  .tac-support-box { width: 204px; right: 12px; bottom: 12px; padding: 6px; }
+  .tac-act-btn, .tac-air-btn { padding: 4px 5px; font-size: 10px; }
+  .tac-squad-bar { bottom: 12px; left: calc(50% - 8px); }
+  .tac-squad-card { min-width: 82px !important; padding: 5px 6px !important; }
+  .tac-squad-row { gap: 4px !important; }
+  .tac-squad-hint { font-size: 9.5px; }
+}
 
 .tac-support-title {
   display: flex;
