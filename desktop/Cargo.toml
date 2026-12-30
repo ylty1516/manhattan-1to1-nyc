@@ -1,0 +1,20 @@
+[package]
+name = "nyc-zombie-crisis-desktop"
+version = "1.0.0"
+edition = "2021"
+
+[[bin]]
+name = "NYC_Zombie_Crisis"
+path = "src/main.rs"
+
+[dependencies]
+tao = "0.34"
+wry = "0.53"
+tiny_http = "0.12"
+serde_json = "1"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+strip = true
+codegen-units = 1

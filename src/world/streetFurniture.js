@@ -2521,31 +2521,57 @@ function filterParkedCarsAgainstSidewalks(candidates, sidewalksSource) {
 
   let pos = null;
   let nrm = null;
+  let srcIdx = null;
   let nScale = 1.0;
   let vc = 0;
+  let ic = 0;
 
   if (sidewalksSource instanceof ArrayBuffer && sidewalksSource.byteLength >= 16) {
     const dv = new DataView(sidewalksSource);
     const magic = dv.getUint32(0, true);
+    const isV3 = magic === 0x4e594333;
     const isV2 = magic === 0x4e594332;
-    if (magic !== 0x4e594331 && !isV2) return candidates;
-    vc = dv.getUint32(4, true);
-    if (vc < 3) return candidates;
-    let off = 16;
-    pos = new Float32Array(sidewalksSource, off, vc * 3);
-    off += vc * 3 * 4;
-    nrm = isV2
-      ? new Int8Array(sidewalksSource, off, vc * 3)
-      : new Float32Array(sidewalksSource, off, vc * 3);
-    nScale = isV2 ? 1.0 / 127.0 : 1.0;
+    if (magic !== 0x4e594331 && !isV2 && !isV3) return candidates;
+    if (isV3) {
+      if (sidewalksSource.byteLength < 20) return candidates;
+      vc = dv.getUint32(4, true);
+      ic = dv.getUint32(8, true);
+      const flags = dv.getUint32(12, true);
+      if (vc < 3 || ic < 3) return candidates;
+      let off = 20;
+      pos = new Float32Array(sidewalksSource, off, vc * 3);
+      off += vc * 3 * 4;
+      nrm = new Int8Array(sidewalksSource, off, vc * 3);
+      off += (vc * 3 + 3) & ~3;
+      if ((flags & 1) !== 0) off += vc * 2 * 4;
+      if ((flags & 2) !== 0) off += (vc * 3 + 3) & ~3;
+      if ((flags & 4) !== 0) off += vc * 4;
+      srcIdx = (flags & 8) !== 0
+        ? new Uint16Array(sidewalksSource, off, ic)
+        : new Uint32Array(sidewalksSource, off, ic);
+      nScale = 1.0 / 127.0;
+    } else {
+      vc = dv.getUint32(4, true);
+      ic = vc;
+      if (vc < 3) return candidates;
+      let off = 16;
+      pos = new Float32Array(sidewalksSource, off, vc * 3);
+      off += vc * 3 * 4;
+      nrm = isV2
+        ? new Int8Array(sidewalksSource, off, vc * 3)
+        : new Float32Array(sidewalksSource, off, vc * 3);
+      nScale = isV2 ? 1.0 / 127.0 : 1.0;
+    }
   } else if (sidewalksSource && typeof sidewalksSource.getAttribute === "function") {
     const pAttr = sidewalksSource.getAttribute("position");
     const nAttr = sidewalksSource.getAttribute("normal");
     if (!pAttr || !nAttr || pAttr.count < 3) return candidates;
     pos = pAttr.array;
     nrm = nAttr.array;
+    srcIdx = sidewalksSource.index ? sidewalksSource.index.array : null;
     nScale = nAttr.normalized && nrm instanceof Int8Array ? 1.0 / 127.0 : 1.0;
     vc = pAttr.count;
+    ic = srcIdx ? srcIdx.length : vc;
   } else {
     return candidates;
   }
@@ -2597,11 +2623,14 @@ function filterParkedCarsAgainstSidewalks(candidates, sidewalksSource) {
     [ 0.0,  0.0],
   ];
 
-  for (let i = 0; i < vc; i += 3) {
-    if (nrm[i * 3 + 1] * nScale < 0.5) continue;
-    const ax = pos[i * 3], az = pos[i * 3 + 2];
-    const bx = pos[(i + 1) * 3], bz = pos[(i + 1) * 3 + 2];
-    const cx = pos[(i + 2) * 3], cz = pos[(i + 2) * 3 + 2];
+  for (let t = 0; t + 2 < ic; t += 3) {
+    const i0 = srcIdx ? srcIdx[t] : t;
+    const i1 = srcIdx ? srcIdx[t + 1] : t + 1;
+    const i2 = srcIdx ? srcIdx[t + 2] : t + 2;
+    if (nrm[i0 * 3 + 1] * nScale < 0.5) continue;
+    const ax = pos[i0 * 3], az = pos[i0 * 3 + 2];
+    const bx = pos[i1 * 3], bz = pos[i1 * 3 + 2];
+    const cx = pos[i2 * 3], cz = pos[i2 * 3 + 2];
     const minX = ax < bx ? (ax < cx ? ax : cx) : (bx < cx ? bx : cx);
     const maxX = ax > bx ? (ax > cx ? ax : cx) : (bx > cx ? bx : cx);
     const minZ = az < bz ? (az < cz ? az : cz) : (bz < cz ? bz : cz);

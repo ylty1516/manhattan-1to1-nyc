@@ -2,46 +2,82 @@ import * as THREE from "three";
 
 let releasedCpuBytes = 0;
 let scheduledCpuReleaseBytes = 0;
+let nyc3FilesLoaded = 0;
 
 /**
- * Returns total approximate CPU BufferAttribute bytes actually released via onUpload hooks.
+ * Returns total approximate CPU BufferAttribute/Index bytes actually released via deferred onUpload hooks.
  */
 export function getReleasedCpuBytes() {
   return releasedCpuBytes;
 }
 
 /**
- * Returns total approximate CPU BufferAttribute bytes scheduled for post-upload release.
+ * Returns total approximate CPU BufferAttribute/Index bytes scheduled for post-upload release.
  */
 export function getScheduledCpuReleaseBytes() {
   return scheduledCpuReleaseBytes;
 }
 
-function attachCpuRelease(attr) {
-  const byteLen = attr && attr.array ? attr.array.byteLength : 0;
-  scheduledCpuReleaseBytes += byteLen;
-  let released = false;
-  function releaseAttrCpu() {
-    if (released) return;
-    released = true;
-    // Safe in Three.js r172 WebGLAttributes: static buffers are never re-read by draw/get/remove.
-    // Captures only primitives (byteLen, released) so the shared ArrayBuffer can be GC'd cleanly.
-    this.array = null;
-    releasedCpuBytes += byteLen;
-  }
-  attr.onUpload(releaseAttrCpu);
-  return attr;
+/**
+ * Returns how many indexed/meshopt-optimized NYC3 binaries have been loaded.
+ */
+export function getNyc3LoadedCount() {
+  return nyc3FilesLoaded;
 }
 
 /**
- * Parse precompiled NYC1 / NYC2 binary BufferGeometry files (0x4E594331 / 0x4E594332).
- * Supports position, Int8 normalized normals, UVs, Uint8 vertex colors, and Uint8x4 aMeta
- * (used by 16-archetype Manhattan building chunks, 1:1 LION roads, medians, and plazas).
- * Zero JSON parsing overhead — binds typed arrays directly to GPU buffers!
- * Optional precomputedBbox ([minX, minY, minZ, maxX, maxY, maxZ]) avoids O(N) CPU bounds scan
- * during progressive background chunk streaming.
- * Optional options: `{ releaseCpuAfterUpload: false }` — when true, attaches `onUpload` hooks
- * on every BufferAttribute to null `this.array` after initial WebGL upload (reclaiming CPU heap).
+ * Schedules ONE deferred geometry-wide CPU typed-array release right after WebGL2 finishes uploading
+ * the first draw call's active attributes. Nulls EVERY attribute AND `geo.index` (including unused
+ * attributes like `color` or `uv` whose shaders omit them) so NO typed-array view pins the shared
+ * fetch `ArrayBuffer` in V8 Heap!
+ */
+function attachGeometryCpuRelease(geo) {
+  if (!geo || !geo.attributes) return;
+  const targets = [];
+  let totalBytes = 0;
+  for (const key of Object.keys(geo.attributes)) {
+    const attr = geo.attributes[key];
+    if (attr && attr.array) {
+      targets.push(attr);
+      totalBytes += attr.array.byteLength || 0;
+    }
+  }
+  if (geo.index && geo.index.array) {
+    targets.push(geo.index);
+    totalBytes += geo.index.array.byteLength || 0;
+  }
+  if (targets.length === 0) return;
+
+  scheduledCpuReleaseBytes += totalBytes;
+  let released = false;
+  function releaseAll() {
+    if (released) return;
+    released = true;
+    for (let i = 0; i < targets.length; i++) {
+      const a = targets[i];
+      if (a && a.array) {
+        releasedCpuBytes += a.array.byteLength || 0;
+        a.array = null;
+      }
+    }
+    if (geo.userData) geo.userData.cpuPositionReleased = true;
+  }
+
+  const triggerAttr = geo.attributes.position || targets[0];
+  triggerAttr.onUpload(() => {
+    // Wait until the current draw call finishes uploading any sibling attributes & index buffer.
+    if (typeof setTimeout === "function") setTimeout(releaseAll, 0);
+    else queueMicrotask(releaseAll);
+  });
+  geo.userData.releaseCpuAfterUpload = true;
+  geo.userData.cpuPositionReleased = true;
+}
+
+/**
+ * Parse precompiled NYC1 / NYC2 / NYC3 binary BufferGeometry files
+ * (`0x4E594331`, `0x4E594332`, `0x4E594333` meshoptimizer-deduplicated indexed format).
+ * Supports position, Int8 normalized normals, UVs, Uint8 vertex colors, Uint8x4 aMeta,
+ * and Uint16 / Uint32 indexed triangle lists.
  */
 export async function loadBinaryGeometry(url, precomputedBbox = null, options = null) {
   const releaseCpu = Boolean(options && options.releaseCpuAfterUpload === true);
@@ -52,59 +88,102 @@ export async function loadBinaryGeometry(url, precomputedBbox = null, options = 
   const dv = new DataView(buf);
 
   const magic = dv.getUint32(0, true);
+  const isV3 = magic === 0x4e594333;
   const isV2 = magic === 0x4e594332;
-  if (magic !== 0x4e594331 && !isV2) throw new Error(`Invalid binary mesh magic in ${url}`);
-
-  const vc = dv.getUint32(4, true);
-  const flags = dv.getUint32(8, true);
-  const hasUv = (flags & 1) !== 0;
-  const hasCol = (flags & 2) !== 0;
-  const hasMeta = (flags & 4) !== 0;
+  if (magic !== 0x4e594331 && !isV2 && !isV3) {
+    throw new Error(`Invalid binary mesh magic in ${url}`);
+  }
 
   const geo = new THREE.BufferGeometry();
-  if (vc === 0) return geo;
+  if (isV3) {
+    if (buf.byteLength < 20) return geo;
+    const vc = dv.getUint32(4, true);
+    const ic = dv.getUint32(8, true);
+    const flags = dv.getUint32(12, true);
+    const hasUv = (flags & 1) !== 0;
+    const hasCol = (flags & 2) !== 0;
+    const hasMeta = (flags & 4) !== 0;
+    const idxIsU16 = (flags & 8) !== 0;
+    if (vc === 0 || ic === 0) return geo;
 
-  const bindAttr = (name, attr) => {
-    if (releaseCpu) attachCpuRelease(attr);
-    geo.setAttribute(name, attr);
-  };
+    let off = 20;
+    const pos = new Float32Array(buf, off, vc * 3);
+    off += vc * 3 * 4;
+    geo.setAttribute("position", new THREE.BufferAttribute(pos, 3));
 
-  let off = 16;
-  const pos = new Float32Array(buf, off, vc * 3);
-  off += vc * 3 * 4;
-  bindAttr("position", new THREE.BufferAttribute(pos, 3));
-
-  if (isV2) {
     const nrm = new Int8Array(buf, off, vc * 3);
     off += (vc * 3 + 3) & ~3;
-    bindAttr("normal", new THREE.BufferAttribute(nrm, 3, true));
-  } else {
-    const nrm = new Float32Array(buf, off, vc * 3);
-    off += vc * 3 * 4;
-    bindAttr("normal", new THREE.BufferAttribute(nrm, 3));
-  }
+    geo.setAttribute("normal", new THREE.BufferAttribute(nrm, 3, true));
 
-  if (hasUv) {
-    const uv = new Float32Array(buf, off, vc * 2);
-    off += vc * 2 * 4;
-    bindAttr("uv", new THREE.BufferAttribute(uv, 2));
-  }
+    if (hasUv) {
+      const uv = new Float32Array(buf, off, vc * 2);
+      off += vc * 2 * 4;
+      geo.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
+    }
 
-  if (hasCol) {
-    const col = new Uint8Array(buf, off, vc * 3);
-    off += (vc * 3 + 3) & ~3;
-    bindAttr("color", new THREE.BufferAttribute(col, 3, true));
-  }
+    if (hasCol) {
+      const col = new Uint8Array(buf, off, vc * 3);
+      off += (vc * 3 + 3) & ~3;
+      geo.setAttribute("color", new THREE.BufferAttribute(col, 3, true));
+    }
 
-  if (hasMeta) {
-    if (isV2) {
+    if (hasMeta) {
       const meta = new Uint8Array(buf, off, vc * 4);
       off += vc * 4;
-      bindAttr("aMeta", new THREE.BufferAttribute(meta, 4, true));
+      geo.setAttribute("aMeta", new THREE.BufferAttribute(meta, 4, true));
+    }
+
+    const idxArr = idxIsU16
+      ? new Uint16Array(buf, off, ic)
+      : new Uint32Array(buf, off, ic);
+    geo.setIndex(new THREE.BufferAttribute(idxArr, 1));
+    geo.userData.isNyc3 = true;
+    nyc3FilesLoaded++;
+  } else {
+    const vc = dv.getUint32(4, true);
+    const flags = dv.getUint32(8, true);
+    const hasUv = (flags & 1) !== 0;
+    const hasCol = (flags & 2) !== 0;
+    const hasMeta = (flags & 4) !== 0;
+    if (vc === 0) return geo;
+
+    let off = 16;
+    const pos = new Float32Array(buf, off, vc * 3);
+    off += vc * 3 * 4;
+    geo.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+
+    if (isV2) {
+      const nrm = new Int8Array(buf, off, vc * 3);
+      off += (vc * 3 + 3) & ~3;
+      geo.setAttribute("normal", new THREE.BufferAttribute(nrm, 3, true));
     } else {
-      const meta = new Float32Array(buf, off, vc * 4);
-      off += vc * 4 * 4;
-      bindAttr("aMeta", new THREE.BufferAttribute(meta, 4));
+      const nrm = new Float32Array(buf, off, vc * 3);
+      off += vc * 3 * 4;
+      geo.setAttribute("normal", new THREE.BufferAttribute(nrm, 3));
+    }
+
+    if (hasUv) {
+      const uv = new Float32Array(buf, off, vc * 2);
+      off += vc * 2 * 4;
+      geo.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
+    }
+
+    if (hasCol) {
+      const col = new Uint8Array(buf, off, vc * 3);
+      off += (vc * 3 + 3) & ~3;
+      geo.setAttribute("color", new THREE.BufferAttribute(col, 3, true));
+    }
+
+    if (hasMeta) {
+      if (isV2) {
+        const meta = new Uint8Array(buf, off, vc * 4);
+        off += vc * 4;
+        geo.setAttribute("aMeta", new THREE.BufferAttribute(meta, 4, true));
+      } else {
+        const meta = new Float32Array(buf, off, vc * 4);
+        off += vc * 4 * 4;
+        geo.setAttribute("aMeta", new THREE.BufferAttribute(meta, 4));
+      }
     }
   }
 
@@ -119,8 +198,7 @@ export async function loadBinaryGeometry(url, precomputedBbox = null, options = 
     geo.computeBoundingSphere();
   }
   if (releaseCpu) {
-    geo.userData.releaseCpuAfterUpload = true;
-    geo.userData.cpuPositionReleased = true;
+    attachGeometryCpuRelease(geo);
   } else if (geo.attributes.position) {
     geo.userData.gpuUploaded = false;
     geo.attributes.position.onUpload(() => {
@@ -143,20 +221,12 @@ export function disableRaycastIfReleased(mesh) {
 
 /**
  * Explicitly nulls CPU typed arrays on a BufferGeometry whose buffers are already uploaded to GPU.
- * Safe to call after downstream CPU consumers (e.g., streetFurniture reading sidewalksGeo) complete.
+ * Also frees `geo.index` so the underlying shared ArrayBuffer is released immediately by V8 GC!
  */
 export function releaseGeometryCpuArrays(geo) {
   if (!geo || !geo.attributes) return 0;
-  // Never null CPU typed arrays before Three.js uploads the VBO (e.g., aerial-hidden sidewalksGeo)!
   if (geo.userData && geo.userData.gpuUploaded === false) {
-    for (const key of Object.keys(geo.attributes)) {
-      const attr = geo.attributes[key];
-      if (attr && attr.array) {
-        attachCpuRelease(attr);
-      }
-    }
-    geo.userData.releaseCpuAfterUpload = true;
-    geo.userData.cpuPositionReleased = true;
+    attachGeometryCpuRelease(geo);
     return 0;
   }
   let freed = 0;
@@ -168,6 +238,12 @@ export function releaseGeometryCpuArrays(geo) {
       attr.array = null;
       releasedCpuBytes += bytes;
     }
+  }
+  if (geo.index && geo.index.array) {
+    const bytes = geo.index.array.byteLength || 0;
+    freed += bytes;
+    geo.index.array = null;
+    releasedCpuBytes += bytes;
   }
   if (geo.userData) {
     geo.userData.cpuPositionReleased = true;
@@ -195,11 +271,6 @@ export async function loadFloat32Instances(url, stride = 5) {
 
 /**
  * Load precompiled Manhattan directed LION traffic road graph (traffic_graph.json).
- * Schema: {
- *   nodes: [[x, z, hasSignal], ...],
- *   edges: [[fromIdx, toIdx, halfW, isMajor, axis, ptsFlat, lanes, isOneWay], ...]
- * }
- * Gracefully returns null if unavailable or malformed.
  */
 export async function loadTrafficGraph(url = "/data/traffic_graph.json") {
   try {

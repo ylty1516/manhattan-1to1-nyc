@@ -2,6 +2,8 @@ node_modules/
 dist/
 data_raw/
 .wrangler/
+desktop/target/
+tools/nyc-mesh-opt/target/
 .DS_Store
 Thumbs.db
 *.log

@@ -43,7 +43,9 @@ export function createTiledGroundLayer(name, geo, mat, options = {}) {
 
   const posAttr = geo?.getAttribute?.("position");
   const posArr = posAttr?.array;
-  const hasGeometry = posAttr && posArr && posAttr.count >= 3000 && !geo.index;
+  const srcIdx = geo?.index?.array || null;
+  const triTotal = srcIdx ? Math.floor(srcIdx.length / 3) : posAttr ? Math.floor(posAttr.count / 3) : 0;
+  const hasGeometry = Boolean(posAttr && posArr && triTotal >= 1000);
 
   function releaseIndexCpuNow() {
     if (indexReleased || !sharedIndex) return 0;
@@ -70,7 +72,7 @@ export function createTiledGroundLayer(name, geo, mat, options = {}) {
     const gridCount = nx * nz;
     const invCell = 1.0 / cellSize;
 
-    const triCount = Math.floor(posAttr.count / 3);
+    const triCount = triTotal;
     const triCell = new Uint32Array(triCount);
     const cellCounts = new Uint32Array(gridCount);
 
@@ -88,18 +90,23 @@ export function createTiledGroundLayer(name, geo, mat, options = {}) {
     cMinZ.fill(Infinity);
     cMaxZ.fill(-Infinity);
 
-    // Pass 1: assign each triangle to its centroid cell and accumulate counts + tight 3D bounds
+    // Pass 1: assign each triangle (supports indexed NYC3 & non-indexed NYC1/NYC2!) to its centroid cell
     for (let t = 0; t < triCount; t++) {
-      const b = t * 9;
-      const x0 = posArr[b];
-      const y0 = posArr[b + 1];
-      const z0 = posArr[b + 2];
-      const x1 = posArr[b + 3];
-      const y1 = posArr[b + 4];
-      const z1 = posArr[b + 5];
-      const x2 = posArr[b + 6];
-      const y2 = posArr[b + 7];
-      const z2 = posArr[b + 8];
+      const i0 = srcIdx ? srcIdx[t * 3] : t * 3;
+      const i1 = srcIdx ? srcIdx[t * 3 + 1] : t * 3 + 1;
+      const i2 = srcIdx ? srcIdx[t * 3 + 2] : t * 3 + 2;
+      const b0 = i0 * 3;
+      const b1 = i1 * 3;
+      const b2 = i2 * 3;
+      const x0 = posArr[b0];
+      const y0 = posArr[b0 + 1];
+      const z0 = posArr[b0 + 2];
+      const x1 = posArr[b1];
+      const y1 = posArr[b1 + 1];
+      const z1 = posArr[b1 + 2];
+      const x2 = posArr[b2];
+      const y2 = posArr[b2 + 1];
+      const z2 = posArr[b2 + 2];
 
       const cx = (x0 + x1 + x2) * (1.0 / 3.0);
       const cz = (z0 + z1 + z2) * (1.0 / 3.0);
@@ -169,10 +176,16 @@ export function createTiledGroundLayer(name, geo, mat, options = {}) {
     for (let t = 0; t < triCount; t++) {
       const cid = triCell[t];
       const o = cellCursor[cid];
-      const v0 = t * 3;
-      idxArr[o] = v0;
-      idxArr[o + 1] = v0 + 1;
-      idxArr[o + 2] = v0 + 2;
+      if (srcIdx) {
+        idxArr[o] = srcIdx[t * 3];
+        idxArr[o + 1] = srcIdx[t * 3 + 1];
+        idxArr[o + 2] = srcIdx[t * 3 + 2];
+      } else {
+        const v0 = t * 3;
+        idxArr[o] = v0;
+        idxArr[o + 1] = v0 + 1;
+        idxArr[o + 2] = v0 + 2;
+      }
       cellCursor[cid] = o + 3;
     }
 

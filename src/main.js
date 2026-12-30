@@ -7,6 +7,7 @@ import {
   releaseGeometryCpuArrays,
   getReleasedCpuBytes,
   getScheduledCpuReleaseBytes,
+  getNyc3LoadedCount,
 } from "./loaders/binaryLoader.js";
 import { createSkySystem, MOOD_PRESETS } from "./shaders/skySystem.js";
 import { createCloudSystem } from "./shaders/cloudSystem.js";
@@ -2389,7 +2390,7 @@ async function initApp() {
     loadOptionalBinaryGeometry("/data/plazas.bin", STATIC_RELEASE_OPTS),
     loadOptionalBinaryGeometry("/data/sidewalks.bin", STATIC_RELEASE_OPTS),
     fetch("/data/buildings_index.bin").then((r) => r.arrayBuffer()),
-    fetch("/data/buildings_meta.json").then((r) => r.json()),
+    fetch("/data/buildings_bins.bin").then((r) => (r.ok ? r.arrayBuffer() : null)).catch(() => null),
     fetch("/data/traffic_graph.json").then((r) => (r.ok ? r.json() : null)).catch(() => null),
   ]);
 
@@ -2528,7 +2529,7 @@ async function initApp() {
   // Await Stage-1 Core Layers + Core Building Chunks + 3D Elevated Highways ONLY!
   // Tunnels, Tripo Pedestrians & building destruction data hydrate asynchronously without blocking boot overlay dismissal.
   const [
-    [landGeo, parksGeo, lakesGeo, piersGeo, roadsGeo, harborWaterGeo, roadMarkingsGeo, mediansGeo, plazasGeo, sidewalksGeo, idxBuf, bldgMeta, trafficGraphRaw],
+    [landGeo, parksGeo, lakesGeo, piersGeo, roadsGeo, harborWaterGeo, roadMarkingsGeo, mediansGeo, plazasGeo, sidewalksGeo, idxBuf, bldgBinsBuf, trafficGraphRaw],
     coreGeoResults,
     elevatedHighways,
   ] = await Promise.all([
@@ -3244,6 +3245,29 @@ async function initApp() {
     }
   }
 
+  const bldgBins = bldgBinsBuf ? new Uint32Array(bldgBinsBuf) : null;
+  let bldgMeta = null;
+  let bldgMetaLoadPromise = null;
+  function ensureBuildingMetaLoaded() {
+    if (bldgMeta) return Promise.resolve(bldgMeta);
+    if (!bldgMetaLoadPromise) {
+      bldgMetaLoadPromise = fetch("/data/buildings_meta.json")
+        .then((r) => (r.ok ? r.json() : null))
+        .then((json) => {
+          bldgMeta = Array.isArray(json) ? json : null;
+          if (bldgMeta && worldMapModal && typeof worldMapModal.setSearchData === "function") {
+            worldMapModal.setSearchData({ heroCatalog: heroRecords, bldgIndex, bldgMeta });
+          }
+          if (bldgMeta && playerVehicle && typeof playerVehicle.setBuildingData === "function") {
+            playerVehicle.setBuildingData(bldgIndex, bldgMeta, false);
+          }
+          return bldgMeta;
+        })
+        .catch(() => null);
+    }
+    return bldgMetaLoadPromise;
+  }
+
   const pickGrid = new Map();
   const binToIndexSlot = new Map();
   for (let i = 0; i < bldgCount; i++) {
@@ -3253,7 +3277,7 @@ async function initApp() {
     if (!pickGrid.has(key)) pickGrid.set(key, []);
     pickGrid.get(key).push(i);
     const metaIdx = Math.round(bldgIndex[i * 6 + 5]);
-    const bin = bldgMeta[metaIdx]?.[0];
+    const bin = bldgBins ? bldgBins[metaIdx] : bldgMeta?.[metaIdx]?.[0];
     if (bin > 0 && !binToIndexSlot.has(bin)) binToIndexSlot.set(bin, i);
   }
 
@@ -5410,6 +5434,12 @@ async function initApp() {
     const baseY = bldgIndex[indexSlot * 6 + 3];
     const topY = bldgIndex[indexSlot * 6 + 4];
     const metaIdx = Math.round(bldgIndex[indexSlot * 6 + 5]);
+    if (!bldgMeta) {
+      ensureBuildingMetaLoaded().then((loaded) => {
+        if (loaded && loaded[metaIdx]) showBuildingInspector(indexSlot);
+      });
+      return;
+    }
     const m = bldgMeta[metaIdx];
     if (!m) return;
 
@@ -5661,7 +5691,7 @@ async function initApp() {
             if (score < bestScore) {
               bestScore = score;
               const metaIdx = Math.round(bldgIndex[i * 6 + 5]);
-              bestBin = bldgMeta[metaIdx]?.[0] || 0;
+              bestBin = (bldgBins ? bldgBins[metaIdx] : bldgMeta?.[metaIdx]?.[0]) || 0;
             }
           }
         }
@@ -8452,6 +8482,8 @@ async function initApp() {
       legacyHydrated,
       fastCrispMode: Boolean(pm.fastCrispMode),
       trafficSkipped: Boolean(natureSystem && natureSystem.skipTraffic),
+      nyc3Loaded: getNyc3LoadedCount(),
+      bldgMetaLazyLoaded: Boolean(bldgMeta),
     };
   }
 
