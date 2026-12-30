@@ -295,12 +295,17 @@ export function createZombieHordeSystem({
   const zKind = new Uint8Array(TOTAL_CAP);
   const zX = new Float32Array(TOTAL_CAP);
   const zY = new Float32Array(TOTAL_CAP);
+  const zBaseY = new Float32Array(TOTAL_CAP);
+  zBaseY.fill(NaN);
   const zZ = new Float32Array(TOTAL_CAP);
   const zYaw = new Float32Array(TOTAL_CAP);
   const zHp = new Float32Array(TOTAL_CAP);
   const zHitFlash = new Float32Array(TOTAL_CAP);
   const zPhase = new Float32Array(TOTAL_CAP);
   const zAtkCd = new Float32Array(TOTAL_CAP);
+  let commanderFogFilter = null;
+  let isCommanderViewActive = false;
+  let riggedHiddenSet = null;
 
   // 1-DC Real Rescuable Civilians (`16` evacuees waiting inside 2 golden rescue rings A & B!)
   const CIV_COUNT = 16;
@@ -379,6 +384,7 @@ export function createZombieHordeSystem({
     zKind[slot] = kind;
     zX[slot] = safe.x;
     zZ[slot] = safe.z;
+    zBaseY[slot] = NaN;
     zY[slot] = groundY(safe.x, safe.z);
     zYaw[slot] = 0;
     zHp[slot] = cfg.hp * (1 + (wave - 1) * 0.12);
@@ -603,6 +609,13 @@ export function createZombieHordeSystem({
     const counts = [0, 0, 0, 0];
     for (let i = 0; i < TOTAL_CAP; i++) {
       if (!zActive[i]) continue;
+      // Hide underground zombies or fogged zombies in Commander view
+      if (isCommanderViewActive) {
+        if (Number.isFinite(zBaseY[i])) continue;
+        if (commanderFogFilter && !commanderFogFilter(zX[i], zZ[i])) continue;
+      }
+      // Hide zombies currently drawn by the realistic Mixamo L4D pool (zero double-draw!)
+      if (riggedHiddenSet && riggedHiddenSet.has(i)) continue;
       const k = zKind[i];
       const slot = counts[k];
       if (slot >= MAX_BY_KIND[k]) continue;
@@ -709,6 +722,7 @@ export function createZombieHordeSystem({
       zKind[i] = kind;
       zX[i] = safe.x;
       zZ[i] = safe.z;
+      zBaseY[i] = NaN;
       zY[i] = groundY(safe.x, safe.z);
       zYaw[i] = Math.atan2(sec.x - safe.x, sec.z - safe.z);
       zHp[i] = cfg.hp;
@@ -809,14 +823,17 @@ export function createZombieHordeSystem({
 
       const kind = zKind[i];
       const cfg = KIND_CFG[kind];
-      let tx = sec ? sec.x : zX[i];
-      let tz = sec ? sec.z : zZ[i];
+      const isUndergroundZ = Number.isFinite(zBaseY[i]);
+      let tx = isUndergroundZ ? zX[i] : (sec ? sec.x : zX[i]);
+      let tz = isUndergroundZ ? zZ[i] : (sec ? sec.z : zZ[i]);
       let targetSquad = null;
       let bestD2 = Infinity;
 
       for (let s = 0; s < squads.length; s++) {
         const sq = squads[s];
         if ((sq.hp ?? 100) <= 0) continue;
+        const sqY = Number.isFinite(sq.rawY) ? sq.rawY : sq.y;
+        if (isUndergroundZ && (!Number.isFinite(sqY) || Math.abs(sqY - zBaseY[i]) >= 5.0)) continue;
         const dx = sq.x - zX[i], dz = sq.z - zZ[i];
         const d2 = dx * dx + dz * dz;
         if (d2 < bestD2) {
@@ -881,10 +898,16 @@ export function createZombieHordeSystem({
             nx = perpX;
             nz = perpZ;
           }
-          const safe = nudgeSafe(nx, nz, cfg.radius);
-          zX[i] = safe.x;
-          zZ[i] = safe.z;
-          zY[i] = groundY(safe.x, safe.z);
+          if (isUndergroundZ) {
+            zX[i] = nx;
+            zZ[i] = nz;
+            zY[i] = zBaseY[i];
+          } else {
+            const safe = nudgeSafe(nx, nz, cfg.radius);
+            zX[i] = safe.x;
+            zZ[i] = safe.z;
+            zY[i] = groundY(safe.x, safe.z);
+          }
           zPhase[i] += spd * safeDt * 3.1;
         }
         zYaw[i] = Math.atan2(dx, dz);
@@ -980,11 +1003,80 @@ export function createZombieHordeSystem({
     mat.dispose();
   }
 
+  function getNearbyAliveForRig(cx, cz, radius = 48.0, maxCount = 16, outArr = [], cy = NaN) {
+    outArr.length = 0;
+    const r2 = radius * radius;
+    const checkY = Number.isFinite(cy);
+    const cands = [];
+    for (let i = 0; i < TOTAL_CAP; i++) {
+      if (!zActive[i]) continue;
+      if (checkY && Math.abs(zY[i] - cy) > 6.0) continue;
+      const dx = zX[i] - cx;
+      const dz = zZ[i] - cz;
+      const d2 = dx * dx + dz * dz;
+      if (d2 <= r2) cands.push({ idx: i, d2 });
+    }
+    cands.sort((a, b) => a.d2 - b.d2);
+    const lim = Math.min(maxCount, cands.length);
+    for (let k = 0; k < lim; k++) {
+      const i = cands[k].idx;
+      outArr.push({
+        idx: i,
+        kind: zKind[i],
+        x: zX[i],
+        y: zY[i],
+        z: zZ[i],
+        yaw: zYaw[i],
+        phase: zPhase[i],
+        hitFlash: zHitFlash[i],
+      });
+    }
+    return outArr.length;
+  }
+
+  function spawnSubwayAmbush(points = []) {
+    let spawned = 0;
+    for (let p = 0; p < points.length; p++) {
+      const pt = points[p];
+      if (!pt || !Number.isFinite(pt.x) || !Number.isFinite(pt.y) || !Number.isFinite(pt.z)) continue;
+      let slot = -1;
+      for (let i = 0; i < TOTAL_CAP; i++) {
+        if (!zActive[i]) { slot = i; break; }
+      }
+      if (slot < 0) break;
+      const kind = p % 4 === 0 ? KIND_RUNNER : p % 7 === 0 ? KIND_BREAKER : KIND_WALKER;
+      const cfg = KIND_CFG[kind];
+      zActive[slot] = 1;
+      zKind[slot] = kind;
+      zX[slot] = pt.x;
+      zZ[slot] = pt.z;
+      zBaseY[slot] = pt.y;
+      zY[slot] = pt.y;
+      zYaw[slot] = rand() * Math.PI * 2;
+      zHp[slot] = cfg.hp;
+      zHitFlash[slot] = 0;
+      zPhase[slot] = rand() * Math.PI * 2;
+      zAtkCd[slot] = 0.35;
+      spawned++;
+      spawnedTotal++;
+    }
+    return spawned;
+  }
+
   return {
     group,
     resetForSector,
     spawnNextWave,
     injectFlankingWave,
+    spawnSubwayAmbush,
+    getNearbyAliveForRig,
+    setCommanderFogFilter: (fn, isCommander = false) => {
+      commanderFogFilter = typeof fn === "function" ? fn : null;
+      isCommanderViewActive = Boolean(isCommander);
+    },
+    setRiggedHiddenIndices: (set) => {
+      riggedHiddenSet = set || null;
+    },
     countZombiesNear,
     raycastZombies,
     applyPlayerDamageToZombie,

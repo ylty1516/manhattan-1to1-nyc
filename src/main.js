@@ -2223,6 +2223,10 @@ async function initApp() {
     { createTacticalUnitsSystem },
     { createZombieHordeSystem },
     { createTacticalHud },
+    { createFogOfWarSystem },
+    { createL4DInfectedPool },
+    { createSubwayDungeon },
+    { createAirdropSystem, AIRDROP_COSTS },
     { createPlayerVehicle },
     { createPlayerCharacter },
     { createGtaWeapons },
@@ -2260,6 +2264,10 @@ async function initApp() {
     import("./world/tacticalUnits.js"),
     import("./world/zombieHorde.js"),
     import("./ui/tacticalHud.js"),
+    import("./world/fogOfWarSystem.js"),
+    import("./world/l4dInfectedPool.js"),
+    import("./world/subwayDungeon.js"),
+    import("./world/airdropSystem.js"),
     import("./world/playerVehicle.js"),
     import("./world/playerCharacter.js"),
     import("./world/gtaWeapons.js"),
@@ -2670,19 +2678,36 @@ async function initApp() {
   let tacticalUnits = null;
   let zombieHorde = null;
   let cityWarSim = null;
+  let fogOfWar = null;
+  let subwayDungeon = null;
+  let l4dInfectedPool = null;
+  let airdropSystem = null;
   let tacticalHud = null;
-  let tacticalOrderMode = ""; // "" | "artillery" | "barricade" | "mine" | "clear"
+  let tacticalOrderMode = ""; // "" | "artillery" | "barricade" | "mine" | "clear" | "airdrop_*"
   let legacyGtaEnabled = false;
   let possessedMobileSquadIdx = -1;
+  let flashlightOn = false;
+  let crisisVehicleMode = false;
+  let lastSubwayAmbushSeed = -1;
+  let lastTankFireMs = 0;
   let tacticalPaused = false;
   let boxSelectStart = null;
   let boxSelectDragging = false;
   let lastTrafficVisible = false;
   let lastPedsVisible = false;
 
+  // Single permanent L4D tactical flashlight SpotLight (intensity-only toggle — NEVER toggle .visible!)
+  const l4dFlashlight = new THREE.SpotLight(0xfff4d8, 0.0, 44.0, 0.48, 0.65, 1.4);
+  l4dFlashlight.castShadow = false;
+  l4dFlashlight.visible = true;
+  const l4dFlashlightTarget = new THREE.Object3D();
+  l4dFlashlight.target = l4dFlashlightTarget;
+  scene.add(l4dFlashlight);
+  scene.add(l4dFlashlightTarget);
+
   function syncCrisisWorldIsolation() {
-    // Crisis FPS Mobile Squad possession stays strictly inside Crisis Mode (zero legacy GTA traffic/peds!)
-    const isActionFree = isDriving() || (isOnFoot() && possessedMobileSquadIdx < 0);
+    // Crisis FPS Mobile Squad possession & air-dropped tank stay strictly inside Crisis Mode (zero legacy GTA traffic/peds!)
+    const isActionFree = (isDriving() && !crisisVehicleMode) || (isOnFoot() && possessedMobileSquadIdx < 0);
     const allowCivilianWorld = Boolean(legacyGtaEnabled || isActionFree);
     const showTraffic = Boolean(trafficOn && allowCivilianWorld);
     const showPeds = Boolean(trafficOn && allowCivilianWorld);
@@ -3917,6 +3942,23 @@ async function initApp() {
   function compileVehicleRigOnce() {}
 
   function sampleUnifiedSurface(x, z, currentY) {
+    if (subwayDungeon && typeof subwayDungeon.sampleSubwaySurface === "function") {
+      const sub = subwayDungeon.sampleSubwaySurface(x, z, currentY);
+      if (sub && sub.onSubway && Number.isFinite(sub.y)) {
+        _groundSurfOut.y = sub.y;
+        _groundSurfOut.surfaceY = sub.y;
+        _groundSurfOut.groundY = terrain.sample(x, z);
+        _groundSurfOut.onElevated = false;
+        _groundSurfOut.onElevatedDeck = false;
+        _groundSurfOut.isSidewalk = false;
+        _groundSurfOut.isBridge = false;
+        _groundSurfOut.inTube = true;
+        _groundSurfOut.ceilingY = sub.ceilingY;
+        _groundSurfOut.deckName = "SUBWAY";
+        _groundSurfOut.type = "subway";
+        return _groundSurfOut;
+      }
+    }
     if (tunnelsSystem && typeof tunnelsSystem.sampleTunnelHeight === "function") {
       const tRes = tunnelsSystem.sampleTunnelHeight(x, z, currentY);
       if (tRes && tRes.onTunnel && Number.isFinite(tRes.y)) {
@@ -4132,7 +4174,177 @@ async function initApp() {
   });
   cityRoot.add(cityWarSim.group);
 
-  function enterMobileSquadPossession(squadIdx = 0, viewMode = "fps") {
+  fogOfWar = createFogOfWarSystem({
+    sampleTerrain: terrain.sample,
+  });
+  cityRoot.add(fogOfWar.group);
+
+  subwayDungeon = createSubwayDungeon({
+    sampleTerrain: terrain.sample,
+  });
+  cityRoot.add(subwayDungeon.group);
+
+  l4dInfectedPool = createL4DInfectedPool({
+    sampleTerrain: terrain.sample,
+  });
+  cityRoot.add(l4dInfectedPool.group);
+
+  airdropSystem = createAirdropSystem({
+    sampleTerrain: terrain.sample,
+    zombieHorde,
+    buildingDestruction,
+    triggerBlastAudio: () => {
+      try {
+        drivingAudio.initOnGesture();
+        if (typeof drivingAudio.playExplosionSfx === "function") drivingAudio.playExplosionSfx(0.9);
+      } catch (_) {}
+    },
+  });
+  cityRoot.add(airdropSystem.group);
+
+  function toggleFlashlight(force = null) {
+    flashlightOn = typeof force === "boolean" ? force : !flashlightOn;
+    l4dFlashlight.intensity = flashlightOn ? 38.0 : 0.0;
+    return { on: flashlightOn, intensity: l4dFlashlight.intensity, visible: l4dFlashlight.visible };
+  }
+
+  function requestAirdrop(type, wx, wz, opts = null) {
+    if (!airdropSystem || !fogOfWar) return { ok: false, reason: "not_ready" };
+    const clean =
+      type === "airdrop_supply" ? "supply_crate"
+        : type === "airdrop_humvee" ? "humvee"
+        : type === "airdrop_tank" ? "tank"
+        : type === "airdrop_gunship" ? "gunship"
+        : type;
+    const cost = AIRDROP_COSTS[clean] ?? 40;
+    const econ = fogOfWar.getEconomyState();
+    if (clean === "gunship" && !econ.gunshipUnlocked && !opts?.force) {
+      fogOfWar.sendRadioMessage("指挥部", "AC-130 炮艇支援尚未解锁！请先光复【时代广场信标】。");
+      return { ok: false, reason: "gunship_locked" };
+    }
+    if (!opts?.force && !fogOfWar.spendSP(cost)) {
+      fogOfWar.sendRadioMessage("指挥部", `战略点不足（需要 ${cost} SP，当前 ${econ.strategicPoints} SP）。`);
+      return { ok: false, reason: "insufficient_sp", cost, sp: econ.strategicPoints };
+    }
+    const labelMap = {
+      supply_crate: "战术补给箱",
+      humvee: "M1151 装甲越野车",
+      tank: "M1A2 主战坦克",
+      gunship: "AC-130 炮艇扫射",
+    };
+    const res = airdropSystem.requestAirdrop(clean, wx, wz, opts?.headingRad ?? -0.504);
+    const cell = fogOfWar.worldToGridCell(wx, wz);
+    fogOfWar.sendRadioMessage(
+      "空军调度",
+      clean === "gunship"
+        ? `AC-130 炮艇已锁定方格 ${cell.code} 执行低空覆盖扫射！`
+        : `运-20 已起飞飞往方格 ${cell.code}，即将空投【${labelMap[clean] || clean}】（半空开伞）！`,
+      cell.code
+    );
+    return res;
+  }
+
+  function enterSubwayDungeon() {
+    if (!subwayDungeon) return { ok: false, reason: "no_subway" };
+    const sp = subwayDungeon.getSubwayPlatformSpawn();
+    if (possessedMobileSquadIdx < 0 || !isOnFoot()) {
+      enterMobileSquadPossession(0, "fps", { x: sp.x, y: sp.y, z: sp.z, yaw: 0 });
+    } else {
+      playerCharacter.enterMode(sp.x, sp.z, 0, sp.y);
+      tacticalUnits?.setPossessedSquad(possessedMobileSquadIdx, { x: sp.x, y: sp.y, z: sp.z, yaw: 0 });
+    }
+    toggleFlashlight(true);
+    const seed = subwayDungeon.getSeed();
+    if (seed !== lastSubwayAmbushSeed && zombieHorde?.spawnSubwayAmbush) {
+      lastSubwayAmbushSeed = seed;
+      zombieHorde.spawnSubwayAmbush(subwayDungeon.getAmbushPoints());
+    }
+    subwayDungeon.setVisibleForContext({ x: sp.x, y: sp.y, z: sp.z }, false);
+    fogOfWar?.sendRadioMessage("前线步兵 01", "已潜入苏豪随机地下地铁站，开启战术手电筒侦察补给箱！");
+    return { ok: true, inSubway: true, seed, ...sp };
+  }
+
+  function boardNearestAirdropVehicle() {
+    if (!airdropSystem || !isOnFoot()) return { ok: false, reason: "not_on_foot" };
+    const st = playerCharacter.getState();
+    const ld = airdropSystem.findNearestInteractiveDrop(st.x, st.z, 10.0);
+    if (!ld || (ld.type !== "tank" && ld.type !== "humvee")) {
+      return { ok: false, reason: "no_airdrop_vehicle" };
+    }
+    airdropSystem.claimDrop(ld.id);
+    enterDrivingMode({
+      vehicleType: ld.type,
+      x: ld.x,
+      y: ld.y,
+      z: ld.z,
+      heading: ld.yaw,
+      cameraMode: "cockpit",
+      crisisVehicle: true,
+    });
+    fogOfWar?.sendRadioMessage(
+      "前线步兵 01",
+      ld.type === "tank"
+        ? "已进入空投 M1A2 坦克第一人称炮手舱！左键 120mm 主炮，右键同轴机枪。"
+        : "已登乘空投 M1151 装甲越野车，准备突击！"
+    );
+    return { ok: true, vehicleType: ld.type, x: ld.x, y: ld.y, z: ld.z, cameraMode: playerVehicle.getCameraMode() };
+  }
+
+  function exitCrisisVehicle() {
+    if (!isDriving() || !crisisVehicleMode) return { ok: false, reason: "not_in_crisis_vehicle" };
+    const tel = playerVehicle.getTelemetry();
+    const vType = playerVehicle.getVehicleType();
+    const h = Number.isFinite(tel.headingRad) ? tel.headingRad : 0;
+    const exitX = tel.x - Math.cos(h) * 3.2;
+    const exitZ = tel.z + Math.sin(h) * 3.2;
+    playerVehicle.parkOnStreet();
+    if (airdropSystem) airdropSystem.reDropParkedVehicle(vType, tel.x, tel.z, h);
+    crisisVehicleMode = false;
+    playerVehicle.setActive(false);
+    drivingHud.setVisible(false);
+    updateStreetHeadlights(surfaceMaterials, ZERO_HEADLIGHT_POS, DEFAULT_HEADLIGHT_DIR, false);
+    drivingAudio.update(INACTIVE_AUDIO_TELEMETRY, 1 / 60);
+    return enterMobileSquadPossession(0, "fps", { x: exitX, z: exitZ, yaw: h });
+  }
+
+  function fireCrisisTankWeapon(isCoax = false) {
+    if (!isDriving() || !crisisVehicleMode) return { ok: false, reason: "not_in_crisis_vehicle" };
+    const nowMs = performance.now();
+    const cdMs = isCoax ? 110 : 1800;
+    if (nowMs - lastTankFireMs < cdMs) return { ok: false, reason: "cooldown" };
+    lastTankFireMs = nowMs;
+    try { drivingAudio.initOnGesture(); } catch (_) {}
+    camera.getWorldDirection(_camForward);
+    const sHit = raycastStaticBuildingsFiltered(camera.position, _camForward, 320);
+    const _tankRay = new THREE.Ray(camera.position.clone(), _camForward.clone());
+    const gHit = raycastTerrainGround(_tankRay, 320);
+    const hitBldg = Boolean(sHit && sHit.hit && (!gHit || sHit.dist <= gHit.dist));
+    const pt = hitBldg
+      ? sHit.point.clone()
+      : gHit?.point
+        ? gHit.point.clone()
+        : camera.position.clone().addScaledVector(_camForward, 85.0);
+    if (zombieHorde?.applyBlastDamage) {
+      zombieHorde.applyBlastDamage(pt.x, pt.z, isCoax ? 3.5 : 11.5, isCoax ? 85 : 320);
+    }
+    if (buildingDestruction?.triggerBlastFlash) {
+      buildingDestruction.triggerBlastFlash(pt.x, pt.y + 1.0, pt.z, isCoax ? 18.0 : 68.0, isCoax ? 22.0 : 62.0, isCoax ? 0.1 : 0.34);
+    }
+    if (!isCoax) {
+      if (roadCraters?.addCrater && !hitBldg) roadCraters.addCrater(pt.x, pt.z, 3.2);
+      if (buildingDestruction?.damageAtPoint) {
+        buildingDestruction.damageAtPoint(pt, { radius: 8.5, force: 110.0, type: "rpg" });
+      }
+      try { if (typeof drivingAudio.playExplosionSfx === "function") drivingAudio.playExplosionSfx(1.0); } catch (_) {}
+      camTrauma = Math.min(1.0, camTrauma + 0.45);
+      sky.invalidateShadows();
+    } else {
+      try { if (typeof drivingAudio.playWeaponSound === "function") drivingAudio.playWeaponSound("rifle", 2.0, 0.5); } catch (_) {}
+    }
+    return { ok: true, isCoax, hitBldg, x: +pt.x.toFixed(1), y: +pt.y.toFixed(1), z: +pt.z.toFixed(1) };
+  }
+
+  function enterMobileSquadPossession(squadIdx = 0, viewMode = "fps", spawnOverride = null) {
     const idx = Math.max(0, Math.min(2, squadIdx | 0));
     if (!tacticalUnits) return false;
     const states = tacticalUnits.getSquadStates();
@@ -4150,13 +4362,17 @@ async function initApp() {
     if (playerCharacter && typeof playerCharacter.setViewMode === "function") {
       playerCharacter.setViewMode(viewMode === "tps" ? "tps" : "fps");
     }
-    const st = enterCharacterMode({ x: sq.x, z: sq.z, yaw: sq.yaw || 0 });
-    tacticalUnits.setPossessedSquad(idx, { x: st.x, z: st.z, yaw: st.camYaw ?? sq.yaw ?? 0 });
+    const sx = spawnOverride && Number.isFinite(spawnOverride.x) ? spawnOverride.x : sq.x;
+    const sz = spawnOverride && Number.isFinite(spawnOverride.z) ? spawnOverride.z : sq.z;
+    const syHint = spawnOverride && Number.isFinite(spawnOverride.y) ? spawnOverride.y : null;
+    const sYaw = spawnOverride && Number.isFinite(spawnOverride.yaw) ? spawnOverride.yaw : (sq.yaw || 0);
+    const st = enterCharacterMode({ x: sx, z: sz, yHint: syHint, yaw: sYaw });
+    tacticalUnits.setPossessedSquad(idx, { x: st.x, y: st.y, z: st.z, yaw: st.camYaw ?? sYaw });
     tacticalUnits.selectSquad(idx, false);
     if (minimalChrome) minimalChrome.setMode("character");
     syncCrisisWorldIsolation();
     updateShadowCulling();
-    return { ok: true, squadIdx: idx, viewMode: playerCharacter.getViewMode(), x: st.x, z: st.z };
+    return { ok: true, squadIdx: idx, viewMode: playerCharacter.getViewMode(), x: st.x, y: st.y, z: st.z };
   }
 
   function exitMobileSquadPossession() {
@@ -4404,6 +4620,20 @@ async function initApp() {
     let pushZ = 0;
     let nx = 0;
     let nz = 0;
+
+    if (subwayDungeon && typeof subwayDungeon.isPointInSubway === "function" && subwayDungeon.isPointInSubway(x, z, y)) {
+      const sr = subwayDungeon.resolveSubwayCollision(x, z, y, radius);
+      if (sr && sr.collided && out) {
+        out.hit = true;
+        out.pushX = sr.x - x;
+        out.pushZ = sr.z - z;
+        const d = Math.hypot(out.pushX, out.pushZ) || 1;
+        out.nx = out.pushX / d;
+        out.nz = out.pushZ / d;
+        return out;
+      }
+      return null;
+    }
 
     if (playerVehicle && typeof playerVehicle.resolveCharacterCollision === "function") {
       const bHit = playerVehicle.resolveCharacterCollision(x, z, y, radius, out);
@@ -5285,12 +5515,20 @@ async function initApp() {
   // so right-click ADS NEVER blocks left-click fire, while keeping aerial/demolition clicks double-fire-free.
   canvas.addEventListener("mousedown", (e) => {
     if (
-      !isOnFoot() ||
-      isDriving() ||
       (radialWheel && radialWheel.isOpen()) ||
       (worldMapModal && worldMapModal.isOpen()) ||
       (gtaSmartphone && gtaSmartphone.isOpen())
     ) {
+      return;
+    }
+    if (isDriving() && crisisVehicleMode) {
+      if (e.target === canvas || document.pointerLockElement === canvas) {
+        if (e.button === 0) fireCrisisTankWeapon(false);
+        else if (e.button === 2) fireCrisisTankWeapon(true);
+      }
+      return;
+    }
+    if (!isOnFoot() || isDriving()) {
       return;
     }
     if ((e.target === canvas || document.pointerLockElement === canvas) && e.button === 0) {
@@ -5317,7 +5555,7 @@ async function initApp() {
     }
   });
   canvas.addEventListener("contextmenu", (e) => {
-    if (isOnFoot()) e.preventDefault();
+    if (isOnFoot() || (isDriving() && crisisVehicleMode)) e.preventDefault();
   });
   function restoreWindowFocusIfNeeded() {
     if (blurEcoTimer) {
@@ -5911,6 +6149,8 @@ async function initApp() {
         } else if (tacticalOrderMode === "clear" && gHit?.point) {
           tacticalUnits.clearObstacleAt(gHit.point.x, gHit.point.z);
           sky.invalidateShadows();
+        } else if (tacticalOrderMode.startsWith("airdrop_") && gHit?.point) {
+          requestAirdrop(tacticalOrderMode, gHit.point.x, gHit.point.z);
         }
         setTacticalOrder("");
       } catch (err) {
@@ -6718,9 +6958,10 @@ async function initApp() {
       spawnYaw = Math.atan2(_skyLookDir.x, _skyLookDir.z);
     }
 
-    // Nudge out of any solid building wall if spawning from aerial target center
+    // Nudge out of any solid building wall if spawning from aerial target center (skip when underground inside subway!)
+    const isSubwaySpawn = Number.isFinite(spawnYHint) && spawnYHint < terrain.sample(spawnX, spawnZ) - 2.0;
     const colFix = { hit: false, pushX: 0, pushZ: 0, nx: 0, nz: 0 };
-    if (playerVehicle && typeof playerVehicle.resolveCharacterCollision === "function") {
+    if (!isSubwaySpawn && playerVehicle && typeof playerVehicle.resolveCharacterCollision === "function") {
       const gy = terrain.sample(spawnX, spawnZ) + 0.44;
       for (let k = 0; k < 4; k++) {
         const hit = playerVehicle.resolveCharacterCollision(spawnX, spawnZ, gy, 0.75, colFix);
@@ -6885,7 +7126,9 @@ async function initApp() {
     parkedPlayerCar = null;
 
     // Exit Fly / Street / Tour / Taxi cleanly and yield camera ownership to playerVehicle
-    if (typeof ensureLegacyWorldHydrated === "function") {
+    const isCrisisVeh = Boolean(o && o.crisisVehicle);
+    crisisVehicleMode = isCrisisVeh;
+    if (!isCrisisVeh && typeof ensureLegacyWorldHydrated === "function") {
       ensureLegacyWorldHydrated();
     }
     if (camCtrl.getMode() !== "orbit") {
@@ -6937,7 +7180,7 @@ async function initApp() {
     }
 
     playerVehicle.setActive(true);
-    drivingHud.setVisible(true);
+    drivingHud.setVisible(!isCrisisVeh);
     syncAllUiMode("drive");
 
     const nf = sky.getNightFactor();
@@ -6971,6 +7214,7 @@ async function initApp() {
     const heading = Number.isFinite(tel.headingRad) ? tel.headingRad : 0;
 
     playerVehicle.setActive(false);
+    crisisVehicleMode = false;
     drivingHud.setVisible(false);
     if (natureSystem) natureSystem.interactWithPlayerCar(null);
     if (pedSystem) pedSystem.interactWithPlayerCar(null);
@@ -7132,7 +7376,16 @@ async function initApp() {
       if (portal?.pairedSectorId) enterCrisisSector(portal.pairedSectorId);
     },
     onAction: (act) => {
-      if (act === "artillery" || act === "barricade" || act === "mine" || act === "clear") {
+      if (
+        act === "artillery" ||
+        act === "barricade" ||
+        act === "mine" ||
+        act === "clear" ||
+        act === "airdrop_supply" ||
+        act === "airdrop_humvee" ||
+        act === "airdrop_tank" ||
+        act === "airdrop_gunship"
+      ) {
         setTacticalOrder(act);
       } else if (act === "escort") {
         assignEscortToSelectedMobile();
@@ -7595,6 +7848,11 @@ async function initApp() {
 
     if ((e.key === "t" || e.key === "T") && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) {
       e.preventDefault();
+      if (isDriving() && crisisVehicleMode) {
+        exitCrisisVehicle();
+        exitMobileSquadPossession();
+        return;
+      }
       if (possessedMobileSquadIdx >= 0) {
         exitMobileSquadPossession();
         return;
@@ -7605,6 +7863,15 @@ async function initApp() {
       camCtrl.setTacticalPose(s.x, s.z, { yaw: s.yaw, pitch: s.pitch, span: s.span });
       syncAllUiMode("tactical");
       return;
+    }
+
+    // Crisis Vehicle Driving Hotkey ([F] exit back to FPS soldier)
+    if (isDriving() && crisisVehicleMode && !e.ctrlKey && !e.metaKey && !e.altKey) {
+      if (!e.repeat && (e.key === "f" || e.key === "F")) {
+        e.preventDefault();
+        exitCrisisVehicle();
+        return;
+      }
     }
 
     // Possessed Crisis Mobile Squad Operator Hotkeys (FPS/TPS)
@@ -7619,8 +7886,27 @@ async function initApp() {
         playerCharacter.toggleViewMode();
         return;
       }
+      if (!e.repeat && (e.key === "q" || e.key === "Q")) {
+        e.preventDefault();
+        const st = playerCharacter.getState();
+        fogOfWar?.transmitRadioSpot(st.x, st.z, st.camYaw ?? st.yaw ?? 0, zombieHorde);
+        return;
+      }
+      if (!e.repeat && (e.key === "j" || e.key === "J")) {
+        e.preventDefault();
+        const st = playerCharacter.getState();
+        fogOfWar?.deploySmokeFlare(st.x, st.z);
+        return;
+      }
+      if (!e.repeat && (e.key === "l" || e.key === "L")) {
+        e.preventDefault();
+        toggleFlashlight();
+        return;
+      }
       if (!e.repeat && (e.key === "f" || e.key === "F")) {
         e.preventDefault();
+        const boarded = boardNearestAirdropVehicle();
+        if (boarded && boarded.ok) return;
         const st = playerCharacter.getState();
         const yaw = st.camYaw ?? st.yaw ?? 0;
         tacticalUnits.deployBarricade(st.x + Math.sin(yaw) * 3.8, st.z + Math.cos(yaw) * 3.8, yaw);
@@ -7636,6 +7922,33 @@ async function initApp() {
       if (!e.repeat && (e.key === "e" || e.key === "E")) {
         e.preventDefault();
         const st = playerCharacter.getState();
+        const subPrompt = subwayDungeon?.getEntrancePrompt(st.x, st.z, st.y);
+        if (subPrompt) {
+          if (subPrompt.action === "enter") {
+            enterSubwayDungeon();
+            return;
+          }
+          if (subPrompt.action === "exit") {
+            playerCharacter.enterMode(subPrompt.targetX, subPrompt.targetZ, 0, subPrompt.targetY);
+            fogOfWar?.sendRadioMessage("前线步兵 01", "已从地下地铁站返回苏豪街面！");
+            return;
+          }
+          if (subPrompt.action === "crate" && subwayDungeon.lootCrate(subPrompt.crateId)) {
+            playerCharacter.healFull?.();
+            gtaWeapons?.refillAllAmmo?.();
+            fogOfWar?.addSP?.(25);
+            fogOfWar?.sendRadioMessage("前线步兵 01", "已搜刮地铁补给箱！生命与弹药已回满，+25 SP。");
+            return;
+          }
+        }
+        const nearDrop = airdropSystem?.findNearestInteractiveDrop(st.x, st.z, 6.0);
+        if (nearDrop && nearDrop.type === "supply_crate") {
+          airdropSystem.claimDrop(nearDrop.id);
+          playerCharacter.healFull?.();
+          gtaWeapons?.refillAllAmmo?.();
+          fogOfWar?.sendRadioMessage("前线步兵 01", "已拾取运-20 空投补给箱！生命与弹药已回满。");
+          return;
+        }
         tacticalUnits.interactObjective(st.x, st.z);
         return;
       }
@@ -8675,9 +8988,33 @@ async function initApp() {
     roadCraters,
     crisisSectors,
     cityWarSim,
+    fogOfWar,
+    subwayDungeon,
+    l4dInfectedPool,
+    airdropSystem,
     tacticalUnits,
     zombieHorde,
     tacticalHud,
+    toggleFlashlight,
+    requestAirdrop,
+    boardNearestAirdropVehicle,
+    exitCrisisVehicle,
+    fireCrisisTankWeapon,
+    enterSubwayDungeon,
+    transmitRadioSpot: () => {
+      const st = playerCharacter.getState();
+      return fogOfWar?.transmitRadioSpot(st.x, st.z, st.camYaw ?? st.yaw ?? 0, zombieHorde);
+    },
+    deploySmokeFlare: () => {
+      const st = playerCharacter.getState();
+      return fogOfWar?.deploySmokeFlare(st.x, st.z);
+    },
+    getFlashlightState: () => ({
+      on: flashlightOn,
+      intensity: l4dFlashlight.intensity,
+      visible: l4dFlashlight.visible,
+    }),
+    isCrisisVehicleMode: () => crisisVehicleMode,
     enterCrisisSector,
     enterMobileSquadPossession,
     exitMobileSquadPossession,
@@ -9223,6 +9560,7 @@ async function initApp() {
       if (possessedMobileSquadIdx >= 0 && tacticalUnits) {
         tacticalUnits.setPossessedSquad(possessedMobileSquadIdx, {
           x: activeCharSt.x,
+          y: activeCharSt.y,
           z: activeCharSt.z,
           yaw: activeCharSt.camYaw ?? activeCharSt.yaw ?? 0,
         });
@@ -9367,6 +9705,65 @@ async function initApp() {
     crisisSectors.update(dt, elapsed, nightFactor, camera.position);
     const _actSecIdLoop = crisisSectors.getActiveSectorId();
     const _actSecLoop = crisisSectors.getSector(_actSecIdLoop);
+    const _isCmdViewLoop = !drivingNow && !onFootNow && camCtrl.getMode() === "tactical";
+    const _soldierPosLoop =
+      onFootNow && activeCharSt
+        ? activeCharSt
+        : drivingNow && crisisVehicleMode && activeTel
+          ? activeTel
+          : null;
+    const _isSoldierFieldActive = Boolean(_soldierPosLoop && (possessedMobileSquadIdx >= 0 || crisisVehicleMode));
+    if (fogOfWar) {
+      fogOfWar.update(
+        dt,
+        elapsed,
+        _soldierPosLoop,
+        _isSoldierFieldActive,
+        tacticalUnits.getSquadStates(),
+        zombieHorde,
+        _isCmdViewLoop
+      );
+    }
+    if (zombieHorde?.setCommanderFogFilter) {
+      zombieHorde.setCommanderFogFilter(_isCmdViewLoop && fogOfWar ? fogOfWar.isEnemyVisibleToCommander : null, _isCmdViewLoop);
+    }
+    if (cityWarSim?.setCommanderFogFilter) {
+      cityWarSim.setCommanderFogFilter(_isCmdViewLoop && fogOfWar ? fogOfWar.isEnemyVisibleToCommander : null);
+    }
+    if (l4dInfectedPool) {
+      camera.getWorldDirection(_camForward);
+      const _hiddenSet = l4dInfectedPool.update(
+        dt,
+        elapsed,
+        camera.position,
+        _camForward,
+        zombieHorde,
+        (onFootNow && possessedMobileSquadIdx >= 0) || (drivingNow && crisisVehicleMode)
+      );
+      zombieHorde?.setRiggedHiddenIndices?.(_hiddenSet);
+    }
+    if (subwayDungeon) {
+      subwayDungeon.setVisibleForContext(_soldierPosLoop, _isCmdViewLoop);
+    }
+    if (airdropSystem) {
+      airdropSystem.update(dt, elapsed);
+    }
+    if (onFootNow && activeCharSt && possessedMobileSquadIdx >= 0) {
+      const _inSubNow = Boolean(subwayDungeon?.isPointInSubway(activeCharSt.x, activeCharSt.z, activeCharSt.y));
+      if (flashlightOn || _inSubNow) {
+        camera.getWorldDirection(_camForward);
+        l4dFlashlight.position.copy(camera.position);
+        l4dFlashlightTarget.position.copy(camera.position).addScaledVector(_camForward, 18.0);
+        l4dFlashlight.intensity = 38.0;
+      } else {
+        l4dFlashlight.intensity = 0.0;
+      }
+    } else if (l4dFlashlight.intensity !== 0.0) {
+      l4dFlashlight.intensity = 0.0;
+    }
+    if (drivingNow && crisisVehicleMode && activeTel && Math.abs(activeTel.speedMs || 0) > 3.5 && zombieHorde?.applyBlastDamage) {
+      zombieHorde.applyBlastDamage(activeTel.x, activeTel.z, 3.6, 120);
+    }
     if (zombieHorde && tacticalUnits && !(tacticalPaused && camCtrl.getMode() === "tactical")) {
       zombieHorde.update(
         dt,
@@ -9393,6 +9790,23 @@ async function initApp() {
     } else {
       updateBuildingChunkStreaming(camCtrl.orbit.target.x, camCtrl.orbit.target.z, _streamCamAGL, elapsed);
     }
+    let _p25ContextHint = "";
+    if (onFootNow && activeCharSt && possessedMobileSquadIdx >= 0) {
+      const _subPr = subwayDungeon?.getEntrancePrompt(activeCharSt.x, activeCharSt.z, activeCharSt.y);
+      if (_subPr?.label) {
+        _p25ContextHint = _subPr.label;
+      } else if (airdropSystem) {
+        const _nd = airdropSystem.findNearestInteractiveDrop(activeCharSt.x, activeCharSt.z, 8.0);
+        if (_nd) {
+          _p25ContextHint =
+            _nd.type === "tank"
+              ? "按 [F] 登上空投 M1A2 坦克 (第一人称)"
+              : _nd.type === "humvee"
+                ? "按 [F] 驾驶空投装甲车"
+                : "按 [E] 拾取空投补给箱";
+        }
+      }
+    }
     if (tacticalHud) {
       tacticalHud.update(
         tacticalUnits,
@@ -9406,7 +9820,11 @@ async function initApp() {
           getMemoryStats,
           possessedSquadIdx: possessedMobileSquadIdx,
           viewMode: playerCharacter ? playerCharacter.getViewMode() : "fps",
-          playerPos: activeCharSt,
+          playerPos: _soldierPosLoop,
+          fogOfWar,
+          flashlightOn,
+          crisisVehicleMode,
+          contextHint: _p25ContextHint,
         }
       );
     }
@@ -9548,6 +9966,25 @@ async function initApp() {
         cityWarSim && typeof cityWarSim.getRadarBlips === "function"
           ? cityWarSim.getRadarBlips()
           : _emptyBlips;
+      if (fogOfWar) {
+        const _pInFog =
+          _isSoldierFieldActive && _soldierPosLoop
+            ? !fogOfWar.isPlayerExactVisibleToCommander(_soldierPosLoop.x, _soldierPosLoop.z)
+            : false;
+        const _adState = airdropSystem ? airdropSystem.getState() : null;
+        _radarState.fogOverlay = {
+          ...fogOfWar.getMinimapOverlay(),
+          playerFoggedCell: _pInFog ? fogOfWar.worldToGridCell(_soldierPosLoop.x, _soldierPosLoop.z) : null,
+          airdrops: _adState
+            ? [
+                ...(_adState.active ? [{ x: _adState.active.tx, z: _adState.active.tz, type: _adState.active.type }] : []),
+                ...(_adState.landed || []),
+              ]
+            : [],
+        };
+        _radarState.commanderFogMode = _isCmdViewLoop;
+        _radarState.playerInFog = _pInFog;
+      }
       _radarState.wantedStars = radarWantedStars;
       _radarState.dt = radarUrgent && radarAccumSec < 0.001 ? dt : radarAccumSec;
       gtaRadar.update(_radarState);

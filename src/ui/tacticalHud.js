@@ -208,6 +208,8 @@ body.ui-hidden .tac-hud-root * {
   pointer-events: none;
   white-space: nowrap;
 }
+body.nyc-crisis-mode .gta-micro-hint,
+body.nyc-crisis-mode #gta-micro-hint,
 body.nyc-crisis-possessed .gta-micro-hint,
 body.nyc-crisis-possessed #gta-micro-hint {
   display: none !important;
@@ -469,7 +471,122 @@ body.nyc-crisis-possessed #gta-micro-hint {
   color: #7dd3fc;
 }
 
-/* ---- Bottom-Right Tactical Support Grid ---- */
+/* ---- Phase 25 Radio Feed, Economy, Strongpoint Bar & Airdrop Panel ---- */
+.tac-radio-feed {
+  position: fixed;
+  top: 94px;
+  left: 16px;
+  width: 274px;
+  max-height: 164px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 7px 9px;
+  border-radius: 9px;
+  background: rgba(6, 14, 24, 0.78);
+  border: 1px solid rgba(52, 211, 153, 0.34);
+  backdrop-filter: blur(10px);
+  pointer-events: none;
+  font-size: 10px;
+  line-height: 1.35;
+}
+.tac-radio-head {
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: #34d399;
+  margin-bottom: 1px;
+}
+.tac-radio-item {
+  color: #e2e8f0;
+  border-left: 2px solid rgba(52, 211, 153, 0.6);
+  padding-left: 6px;
+}
+.tac-radio-item strong { color: #fde68a; }
+.tac-gps-pill {
+  position: fixed;
+  top: 14px;
+  left: 16px;
+  display: none;
+  align-items: center;
+  gap: 8px;
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 9px;
+  background: rgba(6, 14, 24, 0.86);
+  border: 1px solid rgba(168, 85, 247, 0.48);
+  color: #f3e8ff;
+  font-family: Consolas, monospace;
+  font-size: 11px;
+  font-weight: 700;
+  pointer-events: none;
+  white-space: nowrap;
+}
+.tac-gps-pill.is-show { display: inline-flex; }
+.tac-tank-hud {
+  position: fixed;
+  bottom: 18px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: none;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 14px;
+  border-radius: 10px;
+  background: rgba(8, 16, 26, 0.90);
+  border: 1px solid rgba(245, 158, 11, 0.72);
+  color: #fde68a;
+  font-size: 11.5px;
+  font-weight: 800;
+  pointer-events: none;
+  white-space: nowrap;
+}
+.tac-tank-hud.is-show { display: inline-flex; }
+.tac-tank-hud kbd {
+  font-family: Consolas, monospace;
+  font-size: 10px;
+  padding: 1px 4px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.14);
+  color: #fff;
+}
+.tac-airdrop-row {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 4px;
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid rgba(148, 178, 214, 0.22);
+}
+.tac-air-btn {
+  appearance: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 6px;
+  border-radius: 5px;
+  border: 1px solid rgba(245, 158, 11, 0.45);
+  background: rgba(245, 158, 11, 0.14);
+  color: #fef08a;
+  font-size: 10px;
+  font-weight: 800;
+  cursor: pointer;
+}
+.tac-air-btn:hover { background: rgba(245, 158, 11, 0.34); color: #fff; }
+.tac-air-btn.is-active { background: rgba(245, 158, 11, 0.48); border-color: #fde047; color: #fff; }
+.tac-air-btn:disabled { opacity: 0.42; cursor: not-allowed; }
+.tac-econ-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 10.5px;
+  font-weight: 800;
+  color: #cbd5e1;
+}
+.tac-econ-sp { color: #fbbf24; font-family: Consolas, monospace; }
+.tac-econ-tk { color: #34d399; font-family: Consolas, monospace; }
+/* ---- Tactical Support Box ---- */
 .tac-support-box {
   position: fixed;
   bottom: 16px;
@@ -684,6 +801,10 @@ const ACTION_LABELS = {
   barricade: "左键点击路面派遣最近机动小队前往布设路障 · 右键/Esc 取消",
   mine: "左键点击路面派遣最近机动小队前往埋设感应地雷 · 右键/Esc 取消",
   clear: "左键点击瓦砾/弹坑/路障执行工兵清障 · 右键/Esc 取消",
+  airdrop_supply: "运-20 空投补给箱 (40 SP)：左键点击街道或烟雾位置投放 · 右键/Esc 取消",
+  airdrop_humvee: "运-20 空投 M1151 装甲车 (70 SP)：左键点击空投落点 · 右键/Esc 取消",
+  airdrop_tank: "运-20 空投 M1A2 坦克 (120 SP)：左键点击空投落点（半空开伞！）· 右键/Esc 取消",
+  airdrop_gunship: "AC-130 炮艇扫射 (100 SP)：左键点击轰炸区 · 右键/Esc 取消",
 };
 
 export function createTacticalHud({
@@ -742,6 +863,9 @@ export function createTacticalHud({
 
     <div class="tac-ram-pill" id="tac-ram-pill">RAM -- MB · --/32</div>
     <div class="tac-city-strip" id="tac-city-strip"></div>
+    <div class="tac-radio-feed" id="tac-radio-feed"><div class="tac-radio-head">📻 前线无线电 · RADIO</div></div>
+    <div class="tac-gps-pill" id="tac-gps-pill">方格 -- · X:0 Z:0</div>
+    <div class="tac-tank-hud" id="tac-tank-hud"><span>M1A2 第一人称炮手座舱</span><span><kbd>左键</kbd> 120mm 主炮</span><span><kbd>右键</kbd> 同轴机枪</span><span><kbd>C</kbd> 视角</span><span><kbd>F</kbd> 下车</span></div>
 
     <div class="tac-box-select" id="tac-box-select"></div>
     <div class="tac-order-banner" id="tac-order-banner"></div>
@@ -754,8 +878,8 @@ export function createTacticalHud({
 
     <div class="tac-support-box" id="tac-support-box">
       <div class="tac-support-title">
-        <span>战术支援 · TASK FORCE</span>
-        <span style="color:#7dd3fc">LIVE</span>
+        <span>战术支援 · 运-20 空投</span>
+        <span class="tac-econ-row"><span class="tac-econ-sp" id="tac-econ-sp">140SP</span><span class="tac-econ-tk" id="tac-econ-tk">复活8</span></span>
       </div>
       <div class="tac-support-grid">
         <button class="tac-act-btn" data-act="artillery"><span>M1重炮</span><kbd>Z</kbd></button>
@@ -767,18 +891,26 @@ export function createTacticalHud({
         <button class="tac-act-btn" data-act="chopper"><span>直升机</span><kbd>R</kbd></button>
         <button class="tac-act-btn" data-act="restore"><span>复原街区</span><kbd>K</kbd></button>
       </div>
+      <div class="tac-airdrop-row">
+        <button class="tac-air-btn" data-act="airdrop_supply"><span>📦 补给箱</span><span>40SP</span></button>
+        <button class="tac-air-btn" data-act="airdrop_humvee"><span>🚙 装甲车</span><span>70SP</span></button>
+        <button class="tac-air-btn" data-act="airdrop_tank"><span>🪖 M1坦克</span><span>120SP</span></button>
+        <button class="tac-air-btn" data-act="airdrop_gunship"><span>✈ 炮艇扫射</span><span>100SP</span></button>
+      </div>
     </div>
 
     <div class="tac-op-overlay" id="tac-op-overlay">
       <div class="tac-op-prompt" id="tac-op-prompt"></div>
       <div class="tac-op-bar" id="tac-op-bar">
-        <span id="tac-op-squad" style="color:#d8b4fe;font-weight:900">机动 A 队</span>
+        <span id="tac-op-squad" style="color:#d8b4fe;font-weight:900">前线步兵</span>
         <span class="tac-sep"></span>
-        <span><kbd>F</kbd> 路障</span>
-        <span><kbd>G</kbd> 地雷</span>
-        <span><kbd>E</kbd> 救助/撤离</span>
+        <span><kbd>Q</kbd> 报敌</span>
+        <span><kbd>J</kbd> 烟雾</span>
+        <span><kbd>L</kbd> 手电</span>
+        <span><kbd>F</kbd> 登车/路障</span>
+        <span><kbd>E</kbd> 地铁/交互</span>
         <button class="tac-op-ret-btn" id="tac-op-view-btn" type="button"><kbd>V</kbd> FPS</button>
-        <button class="tac-op-ret-btn" id="tac-op-ret-btn" type="button"><kbd>T</kbd> 返回总控</button>
+        <button class="tac-op-ret-btn" id="tac-op-ret-btn" type="button"><kbd>T</kbd> 指挥官</button>
       </div>
     </div>
   `;
@@ -796,6 +928,11 @@ export function createTacticalHud({
   const pauseBtn = root.querySelector("#tac-btn-pause");
   const ramPill = root.querySelector("#tac-ram-pill");
   const cityStrip = root.querySelector("#tac-city-strip");
+  const radioFeed = root.querySelector("#tac-radio-feed");
+  const gpsPill = root.querySelector("#tac-gps-pill");
+  const tankHud = root.querySelector("#tac-tank-hud");
+  const econSpEl = root.querySelector("#tac-econ-sp");
+  const econTkEl = root.querySelector("#tac-econ-tk");
   const boxSelEl = root.querySelector("#tac-box-select");
   const squadRow = root.querySelector("#tac-squad-row");
   const squadBar = root.querySelector("#tac-squad-bar");
@@ -889,7 +1026,7 @@ export function createTacticalHud({
     mapBtn.blur();
     if (onOpenStrategicMap) onOpenStrategicMap();
   });
-  root.querySelectorAll(".tac-act-btn").forEach((btn) => {
+  root.querySelectorAll(".tac-act-btn, .tac-air-btn").forEach((btn) => {
     btn.addEventListener("click", (e) => {
       e.stopPropagation();
       btn.blur();
@@ -981,7 +1118,7 @@ export function createTacticalHud({
     const msg = ACTION_LABELS[activeOrder] || "";
     orderBanner.textContent = msg;
     orderBanner.classList.toggle("is-show", Boolean(msg));
-    root.querySelectorAll(".tac-act-btn").forEach((btn) => {
+    root.querySelectorAll(".tac-act-btn, .tac-air-btn").forEach((btn) => {
       const act = btn.dataset.act;
       const on = act === activeOrder || (act === "demolition" && demolitionOn);
       btn.classList.toggle("is-active", on);
@@ -993,18 +1130,59 @@ export function createTacticalHud({
   }
 
   let lastWaveKey = "";
+  let lastRadioKey = "";
 
   function update(tacticalUnits, crisisSectors, camera, mode, isAtlas = false, zombieHorde = null, extra = null) {
     const possessedIdx = extra && Number.isFinite(extra.possessedSquadIdx) ? extra.possessedSquadIdx : -1;
     const isPossessedOp = mode === "character" && possessedIdx >= 0;
+    const isCrisisTank = mode === "drive" && Boolean(extra && extra.crisisVehicleMode);
     const isTac = mode === "tactical";
-    const isAction = mode === "drive" || (mode === "character" && !isPossessedOp) || mode === "taxi";
+    const isAction = (mode === "drive" && !isCrisisTank) || (mode === "character" && !isPossessedOp) || mode === "taxi";
     root.classList.toggle("is-hidden", isAction);
     if (isAction) return;
+
+    if (tankHud) tankHud.classList.toggle("is-show", isCrisisTank);
+    if (isCrisisTank) {
+      if (topbarEl) topbarEl.style.display = "none";
+      if (ramPill) ramPill.style.display = "none";
+      if (cityStrip) cityStrip.style.display = "none";
+      if (radioFeed) radioFeed.style.display = "none";
+      if (opOverlay) opOverlay.classList.remove("is-show");
+      if (gpsPill) gpsPill.classList.remove("is-show");
+      squadBar.style.display = "none";
+      supportBox.style.display = "none";
+      if (wavePill) wavePill.style.display = "none";
+      return;
+    }
 
     if (topbarEl) topbarEl.style.display = isPossessedOp ? "none" : "inline-flex";
     if (ramPill) ramPill.style.display = isTac && !isPossessedOp ? "inline-flex" : "none";
     if (cityStrip) cityStrip.style.display = isTac && !isPossessedOp ? "inline-flex" : "none";
+    if (radioFeed) radioFeed.style.display = isTac || isPossessedOp ? "flex" : "none";
+
+    // Update Economy SP / Tickets / Gunship lock
+    const fogSys = extra?.fogOfWar || null;
+    if (fogSys) {
+      const ec = fogSys.getEconomyState();
+      if (econSpEl) econSpEl.textContent = `${ec.strategicPoints}SP`;
+      if (econTkEl) econTkEl.textContent = `复活${ec.respawnTickets}`;
+      const rLog = fogSys.getRadioLog();
+      const rk = rLog.length ? `${rLog[0].id}|${rLog.length}` : "0";
+      if (radioFeed && rk !== lastRadioKey) {
+        lastRadioKey = rk;
+        const items = rLog.slice(0, 3).map((e) => `<div class="tac-radio-item"><strong>[${e.sender}]</strong> ${e.text}</div>`).join("");
+        radioFeed.innerHTML = `<div class="tac-radio-head">📻 前线无线电 · 据点 ${ec.capturedCount}/${ec.totalStrongpoints}</div>${items}`;
+      }
+      if (gpsPill) {
+        gpsPill.classList.toggle("is-show", isPossessedOp);
+        if (isPossessedOp && extra?.playerPos) {
+          const cell = fogSys.worldToGridCell(extra.playerPos.x, extra.playerPos.z);
+          const cleared = fogSys.isWorldPointCleared(extra.playerPos.x, extra.playerPos.z);
+          const fl = extra.flashlightOn ? "手电ON" : "手电OFF";
+          gpsPill.textContent = `方格 ${cell.code} · X:${Math.round(extra.playerPos.x)} Z:${Math.round(extra.playerPos.z)} · ${cleared ? "已清雾" : "迷雾区"} · ${fl}`;
+        }
+      }
+    }
 
     // Operator FPS/TPS Field Overlay
     if (opOverlay) {
@@ -1018,24 +1196,26 @@ export function createTacticalHud({
         if (opViewBtn && extra?.viewMode) {
           opViewBtn.innerHTML = `<kbd>V</kbd> ${extra.viewMode === "fps" ? "FPS" : "TPS"}`;
         }
-        if (opPrompt && extra?.playerPos && tacticalUnits?.getObjectives) {
-          const obj = tacticalUnits.getObjectives();
-          const px = extra.playerPos.x;
-          const pz = extra.playerPos.z;
-          const dAid = Math.hypot(px - obj.aidStation.x, pz - obj.aidStation.z);
-          const dEvac = Math.hypot(px - obj.evacPoint.x, pz - obj.evacPoint.z);
-          let pText = "";
+        if (opPrompt) {
+          let pText = extra?.contextHint || "";
           let blocked = false;
-          if (!obj.aidStation.built && dAid <= 14.0) {
-            const pct = Math.round((obj.aidStation.prog / Math.max(0.1, obj.aidStation.dur)) * 100);
-            pText = `按 [E] 建造野战救助站 (${pct}%)`;
-          } else if (!obj.evacPoint.opened && dEvac <= 14.0) {
-            if (obj.evacPoint.zombiesBlocking >= 6) {
-              pText = `撤离点被 ${obj.evacPoint.zombiesBlocking} 只丧尸封锁 · 清剿至 <6 只后按 [E] 开启`;
-              blocked = true;
-            } else {
-              const pct = Math.round((obj.evacPoint.prog / Math.max(0.1, obj.evacPoint.dur)) * 100);
-              pText = `按 [E] 开启平民撤离点 (${pct}%)`;
+          if (!pText && extra?.playerPos && tacticalUnits?.getObjectives) {
+            const obj = tacticalUnits.getObjectives();
+            const px = extra.playerPos.x;
+            const pz = extra.playerPos.z;
+            const dAid = Math.hypot(px - obj.aidStation.x, pz - obj.aidStation.z);
+            const dEvac = Math.hypot(px - obj.evacPoint.x, pz - obj.evacPoint.z);
+            if (!obj.aidStation.built && dAid <= 14.0) {
+              const pct = Math.round((obj.aidStation.prog / Math.max(0.1, obj.aidStation.dur)) * 100);
+              pText = `按 [E] 建造野战救助站 (${pct}%)`;
+            } else if (!obj.evacPoint.opened && dEvac <= 14.0) {
+              if (obj.evacPoint.zombiesBlocking >= 6) {
+                pText = `撤离点被 ${obj.evacPoint.zombiesBlocking} 只丧尸封锁 · 清剿至 <6 只后按 [E] 开启`;
+                blocked = true;
+              } else {
+                const pct = Math.round((obj.evacPoint.prog / Math.max(0.1, obj.evacPoint.dur)) * 100);
+                pText = `按 [E] 开启平民撤离点 (${pct}%)`;
+              }
             }
           }
           opPrompt.textContent = pText;
@@ -1174,6 +1354,11 @@ export function createTacticalHud({
         continue;
       }
       const sq = states[i];
+      // Commander Fog-of-War blindness: hide exact possessed soldier world tag inside fogged cells!
+      if (fogSys && sq.possessed && !fogSys.isPlayerExactVisibleToCommander(sq.x, sq.z)) {
+        if (tc.vis) { el.style.display = "none"; tc.vis = false; }
+        continue;
+      }
       _proj.set(sq.x, sq.y, sq.z).project(camera);
       if (_proj.z < -1 || _proj.z > 1) {
         if (tc.vis) { el.style.display = "none"; tc.vis = false; }

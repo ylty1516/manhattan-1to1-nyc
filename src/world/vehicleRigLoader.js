@@ -1218,6 +1218,120 @@ export function buildProceduralVehicleRig(spec, sharedTextures) {
     metalness: 0.88,
   });
 
+  // Dedicated military armored combat hulls (M1A2 Tank & M1151 Humvee — 0 external GLB required!)
+  if (id === "tank" || id === "humvee") {
+    const armorMat = new THREE.MeshStandardMaterial({
+      color: id === "tank" ? 0x8e7c52 : 0x4c5c3e,
+      roughness: 0.78,
+      metalness: 0.24,
+      envMapIntensity: 0.65,
+    });
+    const darkArmorMat = new THREE.MeshStandardMaterial({
+      color: id === "tank" ? 0x26292c : 0x1d231b,
+      roughness: 0.84,
+      metalness: 0.34,
+    });
+    const barrelMat = new THREE.MeshStandardMaterial({
+      color: 0x3b4046,
+      roughness: 0.45,
+      metalness: 0.72,
+    });
+    const extra = {
+      taxiSignMat: null, sirenRedMat: null, sirenWhiteMat: null, sirenBlueMat: null,
+      sirenHaloRed: null, sirenHaloBlue: null, activeWing: null, steeringWheel: null,
+      boostFlameGroup: null, boostFlameOuterMat: null, boostFlameInnerMat: null,
+      turretGroup: null, barrelMesh: null,
+    };
+    if (id === "tank") {
+      // Lower Chobham hull & sloped glacis
+      const hull = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.92, 6.8), armorMat);
+      hull.position.set(0, 0.96, 0);
+      hull.castShadow = true;
+      hull.receiveShadow = true;
+      chassis.add(hull);
+      // Heavy twin track sponsons + side reactive skirts
+      for (const sx of [-1, 1]) {
+        const track = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.84, 7.1), darkArmorMat);
+        track.position.set(sx * 1.48, 0.48, 0);
+        track.castShadow = true;
+        chassis.add(track);
+        const skirt = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.56, 6.5), armorMat);
+        skirt.position.set(sx * 1.80, 0.88, 0);
+        chassis.add(skirt);
+      }
+      // Turret group (visible ahead of gunner cockpit hatch + rotating!)
+      const turretGroup = new THREE.Group();
+      turretGroup.name = "TankTurret";
+      turretGroup.position.set(0, 1.42, -0.2);
+      const turret = new THREE.Mesh(new THREE.BoxGeometry(2.45, 0.78, 3.6), armorMat);
+      turret.position.set(0, 0.39, -0.2);
+      turret.castShadow = true;
+      turretGroup.add(turret);
+      // Gunner optics / commander cupola + .50 cal MG silhouette
+      const optics = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.32, 0.55), darkArmorMat);
+      optics.position.set(-0.62, 0.88, 1.15);
+      turretGroup.add(optics);
+      // 120mm L44 smoothbore cannon extending cleanly forward so 1st-person cockpit sees the barrel!
+      const barrel = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.16, 5.2, 12), barrelMat);
+      barrel.rotation.x = Math.PI * 0.5;
+      barrel.position.set(0, 0.54, 4.1);
+      turretGroup.add(barrel);
+      const fume = new THREE.Mesh(new THREE.CylinderGeometry(0.20, 0.20, 0.95, 12), armorMat);
+      fume.rotation.x = Math.PI * 0.5;
+      fume.position.set(0, 0.54, 3.7);
+      turretGroup.add(fume);
+      const muzzleTip = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.14, 0.28, 12), darkArmorMat);
+      muzzleTip.rotation.x = Math.PI * 0.5;
+      muzzleTip.position.set(0, 0.54, 6.6);
+      turretGroup.add(muzzleTip);
+      chassis.add(turretGroup);
+      extra.turretGroup = turretGroup;
+      extra.barrelMesh = barrel;
+    } else {
+      // M1151 Armored Humvee
+      const body = new THREE.Mesh(new THREE.BoxGeometry(2.15, 0.92, 4.65), armorMat);
+      body.position.set(0, 0.96, 0);
+      body.castShadow = true;
+      chassis.add(body);
+      const cab = new THREE.Mesh(new THREE.BoxGeometry(2.02, 0.68, 2.75), armorMat);
+      cab.position.set(0, 1.66, -0.28);
+      cab.castShadow = true;
+      chassis.add(cab);
+      const glass = new THREE.Mesh(new THREE.BoxGeometry(1.78, 0.44, 0.08), darkArmorMat);
+      glass.position.set(0, 1.66, 1.08);
+      chassis.add(glass);
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.45, 0.07, 6, 12), darkArmorMat);
+      ring.rotation.x = Math.PI * 0.5;
+      ring.position.set(0, 2.02, -0.3);
+      chassis.add(ring);
+    }
+    attachAnchoredLightLenses(chassis, lights, spec, bounds);
+    bones.flWheel.add(buildSculptedAlloyWheel(spec.wheelRadius, spec.wheelWidth, 0x222629, 0x33383e, 5, +1, rotorMat, bones.flSteer, true));
+    bones.frWheel.add(buildSculptedAlloyWheel(spec.wheelRadius, spec.wheelWidth, 0x222629, 0x33383e, 5, -1, rotorMat, bones.frSteer, true));
+    bones.rlWheel.add(buildSculptedAlloyWheel(spec.wheelRadius, spec.wheelWidth, 0x222629, 0x33383e, 5, +1, rotorMat, null, false));
+    bones.rrWheel.add(buildSculptedAlloyWheel(spec.wheelRadius, spec.wheelWidth, 0x222629, 0x33383e, 5, -1, rotorMat, null, false));
+    return {
+      source: "procedural",
+      root,
+      chassis: bones.chassis,
+      bones,
+      skeleton,
+      wheelRestY,
+      detectedWheelRadius: spec.wheelRadius,
+      bounds,
+      spec,
+      lights,
+      extra,
+      _sharedTextures: collectSharedTextures(sharedTextures),
+      wheels: {
+        fl: { steerPivot: bones.flSteer, spinGroup: bones.flWheel },
+        fr: { steerPivot: bones.frSteer, spinGroup: bones.frWheel },
+        rl: { steerPivot: bones.rlWheel, spinGroup: bones.rlWheel },
+        rr: { steerPivot: bones.rrWheel, spinGroup: bones.rrWheel },
+      },
+    };
+  }
+
   // Paint & trim palette per curated vehicle
   const paintPalette = {
     taxi: { color: 0xf7b801, rough: 0.19, metal: 0.18, rim: 0xc2ccd8, cal: 0x6f7a88, spokes: 5 },

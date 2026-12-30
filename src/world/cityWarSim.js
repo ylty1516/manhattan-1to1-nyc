@@ -193,6 +193,7 @@ export function createCityWarSim({ sectors = [], sampleTerrain } = {}) {
   }
 
   let totalFlankWaves = 0;
+  let commanderFogFilter = null;
   const _mat = new THREE.Matrix4();
   const _pos = new THREE.Vector3();
   const _quat = new THREE.Quaternion();
@@ -259,11 +260,12 @@ export function createCityWarSim({ sectors = [], sampleTerrain } = {}) {
       }
 
       if (showMarkers) {
+        const visibleToCmd = !commanderFogFilter || commanderFogFilter(c.x, c.z);
         const bob = Math.sin(elapsed * 3.5 + i) * 1.5;
-        _pos.set(c.x, groundY(c.x, c.z) + bob, c.z);
+        _pos.set(c.x, visibleToCmd ? groundY(c.x, c.z) + bob : -9999, c.z);
         _euler.set(0, c.yaw, 0);
         _quat.setFromEuler(_euler);
-        _scl.set(1, 1, 1);
+        _scl.setScalar(visibleToCmd ? 1 : 0);
         hordeInst.setMatrixAt(i, _mat.compose(_pos, _quat, _scl));
       }
       _radarBlips[i].x = c.x;
@@ -348,7 +350,13 @@ export function createCityWarSim({ sectors = [], sampleTerrain } = {}) {
     getSectorStates,
     getColumns: () => columns,
     getConvoys: () => convoys,
-    getRadarBlips: () => _radarBlips,
+    getRadarBlips: () =>
+      commanderFogFilter
+        ? _radarBlips.filter((b) => b.kind !== "horde" || commanderFogFilter(b.x, b.z))
+        : _radarBlips,
+    setCommanderFogFilter: (fn) => {
+      commanderFogFilter = typeof fn === "function" ? fn : null;
+    },
     getStats,
     dispose,
   };

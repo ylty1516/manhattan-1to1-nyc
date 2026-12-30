@@ -1581,6 +1581,7 @@ export function createGtaRadar(options = {}) {
       const missionPulseTick = missionActive && canvasAccumSec >= RADAR_THROTTLE_CONFIG.idleIntervalSec;
       const pursuitFlashTick = pursuitCount > 0 && pursuitFlashPhase !== lastDrawPursuitFlashPhase;
       const cityWarTick = cityWarCount > 0 && canvasAccumSec >= 0.25;
+      const fogTick = Boolean(state.fogOverlay) && canvasAccumSec >= 0.45;
 
       if (
         movedSq >= IDLE_POS_EPS_SQ ||
@@ -1594,6 +1595,7 @@ export function createGtaRadar(options = {}) {
         pursuitHash !== lastDrawPursuitHash ||
         pursuitFlashTick ||
         cityWarTick ||
+        fogTick ||
         missionPulseTick
       ) {
         shouldRedrawCanvas = true;
@@ -1821,6 +1823,74 @@ export function createGtaRadar(options = {}) {
         }
       }
 
+      // 3e-2c. Phase 25 Fog-of-War Minimap Overlay (strongpoint fog circles, fuzzy soldier cell, radio pings, smoke flares)
+      const fogOv = state.fogOverlay || null;
+      if (fogOv && fogOv.bounds) {
+        const b = fogOv.bounds;
+        const cs = b.cellSize || 300;
+        if (state.commanderFogMode && fogOv.playerFoggedCell) {
+          const fc = fogOv.playerFoggedCell;
+          const x0 = (fc.minX - px) * scalePxPerM;
+          const y0 = (fc.minZ - pz) * scalePxPerM;
+          const cw = cs * scalePxPerM;
+          ctx.fillStyle = "rgba(168, 85, 247, 0.28)";
+          ctx.strokeStyle = "rgba(192, 132, 252, 0.85)";
+          ctx.lineWidth = 1.4;
+          ctx.fillRect(x0, y0, cw, cw);
+          ctx.strokeRect(x0, y0, cw, cw);
+        }
+        if (Array.isArray(fogOv.strongpoints)) {
+          for (let i = 0; i < fogOv.strongpoints.length; i++) {
+            const sp = fogOv.strongpoints[i];
+            const sx = (sp.x - px) * scalePxPerM;
+            const sy = (sp.z - pz) * scalePxPerM;
+            if (sx * sx + sy * sy > (RADAR_W * 1.4) ** 2) continue;
+            ctx.fillStyle = sp.captured ? "#10b981" : "#f59e0b";
+            ctx.strokeStyle = "#08101c";
+            ctx.lineWidth = 1.2;
+            ctx.beginPath();
+            ctx.arc(sx, sy, sp.captured ? 3.8 : 4.2, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.stroke();
+          }
+        }
+        if (Array.isArray(fogOv.radioPings)) {
+          for (let i = 0; i < fogOv.radioPings.length; i++) {
+            const rp = fogOv.radioPings[i];
+            const rx = (rp.x - px) * scalePxPerM;
+            const ry = (rp.z - pz) * scalePxPerM;
+            ctx.strokeStyle = `rgba(239, 68, 68, ${0.85 * (rp.alpha ?? 1)})`;
+            ctx.lineWidth = 1.8;
+            ctx.beginPath();
+            ctx.arc(rx, ry, Math.max(4, rp.radius * scalePxPerM), 0, Math.PI * 2);
+            ctx.stroke();
+          }
+        }
+        if (Array.isArray(fogOv.smokeFlares)) {
+          for (let i = 0; i < fogOv.smokeFlares.length; i++) {
+            const sf = fogOv.smokeFlares[i];
+            const fx = (sf.x - px) * scalePxPerM;
+            const fy = (sf.z - pz) * scalePxPerM;
+            ctx.fillStyle = "#34d399";
+            ctx.beginPath();
+            ctx.arc(fx, fy, 3.6, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+        if (Array.isArray(fogOv.airdrops)) {
+          for (let i = 0; i < fogOv.airdrops.length; i++) {
+            const ad = fogOv.airdrops[i];
+            const ax = (ad.x - px) * scalePxPerM;
+            const ay = (ad.z - pz) * scalePxPerM;
+            ctx.fillStyle = "#fbbf24";
+            ctx.strokeStyle = "#08101c";
+            ctx.lineWidth = 1.2;
+            ctx.fillRect(ax - 3.0, ay - 3.0, 6.0, 6.0);
+            ctx.strokeRect(ax - 3.0, ay - 3.0, 6.0, 6.0);
+          }
+        }
+      }
+
       // 3e-3. Pulsing Golden/Cyan Active Mission Waypoint Marker
       if (missionWp) {
         const mdx = missionWp.x - px;
@@ -2001,21 +2071,23 @@ export function createGtaRadar(options = {}) {
       ctx.closePath();
       ctx.fill();
 
-      ctx.save();
-      ctx.translate(centerX, centerY);
-      ctx.beginPath();
-      ctx.moveTo(0, -7.8);
-      ctx.lineTo(5.8, 5.6);
-      ctx.lineTo(0, 2.6);
-      ctx.lineTo(-5.8, 5.6);
-      ctx.closePath();
-      ctx.lineJoin = "round";
-      ctx.lineWidth = 2.6;
-      ctx.strokeStyle = "rgba(6, 10, 18, 0.94)";
-      ctx.stroke();
-      ctx.fillStyle = boosting ? "#8cebff" : "#ffffff";
-      ctx.fill();
-      ctx.restore();
+      if (!(state.commanderFogMode && state.playerInFog)) {
+        ctx.save();
+        ctx.translate(centerX, centerY);
+        ctx.beginPath();
+        ctx.moveTo(0, -7.8);
+        ctx.lineTo(5.8, 5.6);
+        ctx.lineTo(0, 2.6);
+        ctx.lineTo(-5.8, 5.6);
+        ctx.closePath();
+        ctx.lineJoin = "round";
+        ctx.lineWidth = 2.6;
+        ctx.strokeStyle = "rgba(6, 10, 18, 0.94)";
+        ctx.stroke();
+        ctx.fillStyle = boosting ? "#8cebff" : "#ffffff";
+        ctx.fill();
+        ctx.restore();
+      }
 
       ctx.restore();
     } else {

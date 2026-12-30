@@ -1025,7 +1025,7 @@ export function createTacticalUnitsSystem({
       const sq = squads[idx];
       sq.x = pose.x;
       sq.z = pose.z;
-      sq.y = groundY(sq.x, sq.z);
+      sq.y = Number.isFinite(pose.y) ? pose.y : groundY(sq.x, sq.z);
       sq.yaw = possessedPose.yaw;
       sq.targetX = sq.x;
       sq.targetZ = sq.z;
@@ -1644,6 +1644,7 @@ export function createTacticalUnitsSystem({
       color: sq.color,
       x: sq.x,
       y: sq.y + (sq.isVehicle ? 5.1 : 4.2),
+      rawY: sq.y,
       z: sq.z,
       hp: Math.round(sq.hp),
       hpMax: sq.hpMax,
