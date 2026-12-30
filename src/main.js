@@ -4753,6 +4753,7 @@ async function initApp() {
     scene,
     camera,
     domElement: renderer.domElement,
+    autoLoad: false,
     sampleSurface: sampleUnifiedSurface,
     resolveCollision: resolveProtagonistCollision,
     sweepCameraArm: (ox, oz, dx, dz, maxD, camY, pad) =>
@@ -6534,11 +6535,14 @@ async function initApp() {
       landMat.userData.uniforms.uStreetDetailScale.value = wantStreetDetail;
     }
 
-    // Altitude-adaptive aerial LOD: hide sub-pixel street details >220–300m AGL (-1.32M tris & -239k shadow tris at opening view!)
-    // 100% restored automatically below 220m AGL for street, driving & on-foot play!
+    // Altitude-adaptive aerial LOD: hide sub-pixel street details >115m AGL & guardrails in Commander view!
+    // 100% restored automatically below 115m AGL for street, driving & on-foot play!
+    const isTacClose = isTacMode && !isTacAtlas;
+    const showRoadMarkings = !isTacAtlas && camAGL <= 115.0;
+    const showElevGuardrails = !isTacMode ? camAGL <= 115.0 : (isTacClose && Boolean(tf && tf.span < 45.0));
     const showFineStreetDetails = camAGL <= 220.0;
     const showAerialSidewalks = camAGL <= 300.0;
-    const useFullGround = !isTacMode && camAGL > 120.0;
+    const useFullGround = !isTacMode && camAGL > 520.0;
     const groundDist = isTacMode
       ? isTacAtlas
         ? Math.max(620, tf.span * 1.85)
@@ -6547,12 +6551,13 @@ async function initApp() {
         ? isIntegratedGpu
           ? 340.0
           : 520.0
-        : 650.0;
+        : Math.min(2400.0, 620.0 + camAGL * 4.5);
 
     // Guarantee ground layers turn back ON whenever updateShadowCulling runs above ground,
     // and keep surface world hidden while sealed inside the underground subway chamber!
     if (wasUndergroundSubway) {
       if (piersMesh) piersMesh.visible = false;
+      if (plazasMesh) plazasMesh.visible = false;
       if (oceanPlane) oceanPlane.visible = false;
       if (lakesMesh) lakesMesh.visible = false;
       if (heroSystem?.group) heroSystem.group.visible = false;
@@ -6561,6 +6566,12 @@ async function initApp() {
       if (bridgeSystem?.group) bridgeSystem.group.visible = false;
       if (outerBoroughs?.group) outerBoroughs.group.visible = false;
       if (cloudSystem?.group) cloudSystem.group.visible = false;
+      if (natureSystem?.group) natureSystem.group.visible = false;
+      if (streetSystem?.group) streetSystem.group.visible = false;
+      if (rooftopSystem?.group) rooftopSystem.group.visible = false;
+      if (crisisSectors?.group) crisisSectors.group.visible = false;
+      if (pedSystem?.group) pedSystem.group.visible = false;
+      if (worldPhysics?.group) worldPhysics.group.visible = false;
       if (landTiled) landTiled.setLayerVisible(false);
       if (parksTiled) parksTiled.setLayerVisible(false);
       if (roadsTiled) roadsTiled.setLayerVisible(false);
@@ -6572,6 +6583,7 @@ async function initApp() {
       }
       return;
     }
+    if (plazasMesh && !plazasMesh.visible) plazasMesh.visible = true;
     landTiled.setLayerVisible(true);
     parksTiled.setLayerVisible(true);
     roadsTiled.setLayerVisible(true);
@@ -6579,7 +6591,7 @@ async function initApp() {
     parksTiled.updateCulling(cullX, cullZ, groundDist, useFullGround);
     roadsTiled.updateCulling(cullX, cullZ, groundDist, useFullGround);
     if (roadMarkingsTiled) {
-      roadMarkingsTiled.setLayerVisible(showFineStreetDetails);
+      roadMarkingsTiled.setLayerVisible(showRoadMarkings);
       roadMarkingsTiled.updateCulling(cullX, cullZ, groundDist, useFullGround);
     }
     if (sidewalksTiled) {
@@ -6590,8 +6602,6 @@ async function initApp() {
       mediansTiled.setLayerVisible(showAerialSidewalks);
       mediansTiled.updateCulling(cullX, cullZ, groundDist, useFullGround);
     }
-
-    const isTacClose = isTacMode && !isTacAtlas;
     // Distance-cull off-sector HeroZone_* mega-batches and non-local island systems in tactical close-up
     if (heroSystem && typeof heroSystem.setDistanceCull === "function") {
       const heroMaxDist = isTacMode
@@ -6634,11 +6644,11 @@ async function initApp() {
       cloudSystem.group.visible = !isTacClose;
     }
 
-    if (elevGuardrailMesh && elevGuardrailMesh.visible !== showFineStreetDetails) {
-      elevGuardrailMesh.visible = showFineStreetDetails;
+    if (elevGuardrailMesh && elevGuardrailMesh.visible !== showElevGuardrails) {
+      elevGuardrailMesh.visible = showElevGuardrails;
     }
     if (elevGuardrailTiled) {
-      elevGuardrailTiled.setLayerVisible(showFineStreetDetails);
+      elevGuardrailTiled.setLayerVisible(showElevGuardrails);
     }
     for (let i = 0; i < elevShadowMeshes.length; i++) {
       if (elevShadowMeshes[i].castShadow !== showFineStreetDetails) {
@@ -7205,7 +7215,7 @@ async function initApp() {
     // Exit Fly / Street / Tour / Taxi cleanly and yield camera ownership to playerVehicle
     const isCrisisVeh = Boolean(o && o.crisisVehicle);
     crisisVehicleMode = isCrisisVeh;
-    if (!isCrisisVeh && typeof ensureLegacyWorldHydrated === "function") {
+    if (!isCrisisVeh && legacyGtaEnabled && typeof ensureLegacyWorldHydrated === "function") {
       ensureLegacyWorldHydrated();
     }
     if (camCtrl.getMode() !== "orbit") {
@@ -7336,6 +7346,7 @@ async function initApp() {
       if (radialWheel) radialWheel.close();
       if (studioDrawer) studioDrawer.close();
       closeInspector();
+      ensureBuildingMetaLoaded();
       if (worldMapModal) worldMapModal.open(false);
     },
     onWaypointChange: (wp, route) => {
@@ -7771,6 +7782,7 @@ async function initApp() {
     onFpsLockToggle: (locked) => setLocked60(locked),
     onOpenSearch: () => {
       studioDrawer.close();
+      ensureBuildingMetaLoaded();
       worldMapModal.open(true);
     },
     onToggleRuler: () => setRuler(!rulerActive),
@@ -8354,7 +8366,7 @@ async function initApp() {
       if (typeof onProgress === "function") {
         onProgress(progs.length - pending, progs.length);
       }
-      await new Promise((r) => setTimeout(r, 30));
+      await new Promise((r) => setTimeout(r, 16));
     }
   }
 
@@ -8373,6 +8385,7 @@ async function initApp() {
         if (hdrRt) renderer.setRenderTarget(hdrRt);
         targetObject.traverseVisible((obj) => {
           if (!(obj.isMesh || obj.isPoints || obj.isLine || obj.isSprite) || !obj.material) return;
+          if (obj.isInstancedMesh && obj.count === 0) return;
           const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
           let needCompile = false;
           for (let i = 0; i < mats.length; i++) {
@@ -9113,7 +9126,10 @@ async function initApp() {
       horde: zombieHorde ? zombieHorde.getStats() : null,
       units: tacticalUnits ? tacticalUnits.getCombatTelemetry() : null,
     }),
-    openStrategicMap: () => worldMapModal && worldMapModal.open(false),
+    openStrategicMap: () => {
+      ensureBuildingMetaLoaded();
+      if (worldMapModal) worldMapModal.open(false);
+    },
     closeStrategicMap: () => worldMapModal && worldMapModal.close(),
     setTacticalMode: (on) => {
       if (on) {
@@ -9781,7 +9797,7 @@ async function initApp() {
     if (outerBoroughs.group.visible) outerBoroughs.update(nightFactor);
     if (elevatedHighways && elevatedHighways.group.visible) elevatedHighways.update(nightFactor, elapsed);
     if (tunnelsSystem && tunnelsSystem.group.visible) tunnelsSystem.update(nightFactor, elapsed);
-    crisisSectors.update(dt, elapsed, nightFactor, camera.position);
+    crisisSectors.update(dt, elapsed, nightFactor, camera.position, camera.quaternion);
     const _actSecIdLoop = crisisSectors.getActiveSectorId();
     const _actSecLoop = crisisSectors.getSector(_actSecIdLoop);
     const _isCmdViewLoop = !drivingNow && !onFootNow && camCtrl.getMode() === "tactical";
@@ -9800,7 +9816,8 @@ async function initApp() {
         _isSoldierFieldActive,
         tacticalUnits.getSquadStates(),
         zombieHorde,
-        _isCmdViewLoop
+        _isCmdViewLoop,
+        camera
       );
     }
     if (zombieHorde?.setCommanderFogFilter) {
@@ -9839,6 +9856,7 @@ async function initApp() {
         if (roadMarkingsTiled) roadMarkingsTiled.setLayerVisible(vis);
         if (sidewalksTiled) sidewalksTiled.setLayerVisible(vis);
         if (mediansTiled) mediansTiled.setLayerVisible(vis);
+        if (plazasMesh) plazasMesh.visible = vis;
         if (heroSystem?.group) heroSystem.group.visible = vis;
         if (bridgeSystem?.group) bridgeSystem.group.visible = vis;
         if (outerBoroughs?.group) outerBoroughs.group.visible = vis;
@@ -9849,6 +9867,12 @@ async function initApp() {
         if (piersMesh) piersMesh.visible = vis;
         if (tunnelsSystem?.group) tunnelsSystem.group.visible = vis;
         if (tacticalUnits?.group) tacticalUnits.group.visible = vis;
+        if (natureSystem?.group) natureSystem.group.visible = vis;
+        if (streetSystem?.group) streetSystem.group.visible = vis;
+        if (rooftopSystem?.group) rooftopSystem.group.visible = vis;
+        if (crisisSectors?.group) crisisSectors.group.visible = vis;
+        if (pedSystem?.group) pedSystem.group.visible = vis;
+        if (worldPhysics?.group) worldPhysics.group.visible = vis;
         if (!vis) {
           for (let bi = 0; bi < buildingChunkMeshes.length; bi++) {
             buildingChunkMeshes[bi].visible = false;
@@ -9858,11 +9882,20 @@ async function initApp() {
         }
       } else if (_inSubCull) {
         if (landTiled) landTiled.setLayerVisible(false);
+        if (parksTiled) parksTiled.setLayerVisible(false);
         if (roadsTiled) roadsTiled.setLayerVisible(false);
         if (roadMarkingsTiled) roadMarkingsTiled.setLayerVisible(false);
         if (sidewalksTiled) sidewalksTiled.setLayerVisible(false);
+        if (mediansTiled) mediansTiled.setLayerVisible(false);
+        if (plazasMesh) plazasMesh.visible = false;
         if (heroSystem?.group) heroSystem.group.visible = false;
         if (elevatedHighways?.group) elevatedHighways.group.visible = false;
+        if (natureSystem?.group) natureSystem.group.visible = false;
+        if (streetSystem?.group) streetSystem.group.visible = false;
+        if (rooftopSystem?.group) rooftopSystem.group.visible = false;
+        if (crisisSectors?.group) crisisSectors.group.visible = false;
+        if (pedSystem?.group) pedSystem.group.visible = false;
+        if (worldPhysics?.group) worldPhysics.group.visible = false;
         for (let bi = 0; bi < buildingChunkMeshes.length; bi++) {
           buildingChunkMeshes[bi].visible = false;
         }
@@ -9894,7 +9927,8 @@ async function initApp() {
         tacticalUnits.getSquadStates(),
         tacticalUnits.getBarricades(),
         _actSecLoop,
-        tacticalUnits.getObjectives()
+        tacticalUnits.getObjectives(),
+        camera
       );
     }
     tacticalUnits.update(dt, elapsed, nightFactor, tacticalPaused && camCtrl.getMode() === "tactical", camera);

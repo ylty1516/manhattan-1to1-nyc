@@ -596,23 +596,49 @@ export function createCrisisSectorsSystem({ sampleTerrain, roadCraters } = {}) {
   strobeMesh.renderOrder = 9;
   group.add(strobeMesh);
 
-  // Shared 1-DC Instanced Rising Dark Smoke Plumes above Burning Wrecks
+  // Shared 1-DC Soft Billboard Dark Smoke Plumes above Burning Wrecks (ZERO dodecahedron polygons!)
+  const smokeTex = (() => {
+    const S = 64;
+    const data = new Uint8Array(S * S * 4);
+    for (let y = 0; y < S; y++) {
+      const ny = (y / (S - 1)) * 2 - 1;
+      for (let x = 0; x < S; x++) {
+        const nx = (x / (S - 1)) * 2 - 1;
+        const r = Math.hypot(nx, ny);
+        const wisp = 0.78 + 0.14 * Math.sin(nx * 4.5 + ny * 3.8) * Math.cos(nx * 3.2 - ny * 4.4) + 0.06 * Math.sin((nx - 0.3) * 9.5 + ny * 8.1);
+        const edge = Math.max(0, 1.0 - r / Math.max(0.5, wisp));
+        const a = Math.min(1, edge * edge * (1.25 - 0.25 * edge));
+        const idx = (y * S + x) * 4;
+        data[idx] = 255;
+        data[idx + 1] = 255;
+        data[idx + 2] = 255;
+        data[idx + 3] = Math.round(a * 255);
+      }
+    }
+    const t = new THREE.DataTexture(data, S, S, THREE.RGBAFormat);
+    t.minFilter = THREE.LinearFilter;
+    t.magFilter = THREE.LinearFilter;
+    t.generateMipmaps = false;
+    t.needsUpdate = true;
+    return t;
+  })();
   const SMOKE_PER_FIRE = 5;
   const totalSmoke = fireAnchors.length * SMOKE_PER_FIRE;
-  const smokeGeo = new THREE.DodecahedronGeometry(0.9, 0);
-  const smokeMat = new THREE.MeshStandardMaterial({
-    color: 0x26292d,
-    roughness: 0.96,
-    metalness: 0.0,
+  const smokeGeo = new THREE.PlaneGeometry(1.0, 1.0);
+  const smokeMat = new THREE.MeshBasicMaterial({
+    map: smokeTex,
+    color: 0x2a2e33,
     transparent: true,
-    opacity: 0.44,
+    opacity: 0.42,
     depthWrite: false,
+    side: THREE.DoubleSide,
   });
   const smokeMesh = new THREE.InstancedMesh(smokeGeo, smokeMat, Math.max(1, totalSmoke));
   smokeMesh.name = "CrisisSector_SmokePlumes";
   smokeMesh.castShadow = false;
   smokeMesh.receiveShadow = false;
   smokeMesh.frustumCulled = false;
+  smokeMesh.renderOrder = 6;
   group.add(smokeMesh);
 
   // 2 Live Running 3-Car Stainless-Steel MTA Elevated Subway Trains (matching transit_art.gd!)
@@ -667,7 +693,7 @@ export function createCrisisSectorsSystem({ sampleTerrain, roadCraters } = {}) {
     return s;
   }
 
-  function update(dt, elapsed, nightFactor, cameraPos) {
+  function update(dt, elapsed, nightFactor, cameraPos, cameraQuat = null) {
     const t = Number.isFinite(elapsed) ? elapsed : 0;
     const nf = Math.max(0, Math.min(1, Number(nightFactor) || 0));
 
@@ -726,7 +752,7 @@ export function createCrisisSectorsSystem({ sampleTerrain, roadCraters } = {}) {
     strobeMesh.instanceMatrix.needsUpdate = true;
     if (strobeMesh.instanceColor) strobeMesh.instanceColor.needsUpdate = true;
 
-    // Update rising dark smoke plumes above active burning wrecks
+    // Update rising dark soft-billboard smoke plumes above active burning wrecks (camera-proximity faded)
     let smIdx = 0;
     for (let i = 0; i < fireAnchors.length; i++) {
       const f = fireAnchors[i];
@@ -735,17 +761,30 @@ export function createCrisisSectorsSystem({ sampleTerrain, roadCraters } = {}) {
         if (!vis) {
           _scl.setScalar(0.0001);
           _pos.set(f.x, -999, f.z);
+          _quat.identity();
         } else {
-          const ph = ((t * 0.24 + k / SMOKE_PER_FIRE + i * 0.17) % 1.0);
-          const drift = ph * 5.2;
-          _pos.set(f.x + drift * 0.65 + Math.sin(t + k) * 0.45, f.y + 1.1 + ph * 14.5, f.z - drift * 0.45);
-          const r = 0.72 + ph * 2.45;
-          _scl.set(r, r * 0.85, r);
+          const ph = ((t * 0.22 + k / SMOKE_PER_FIRE + i * 0.17) % 1.0);
+          const drift = ph * 4.8;
+          const sx = f.x + drift * 0.65 + Math.sin(t + k) * 0.45;
+          const sy = f.y + 1.1 + ph * 13.5;
+          const sz = f.z - drift * 0.45;
+          const dCam = cameraPos ? Math.hypot(sx - cameraPos.x, sy - cameraPos.y, sz - cameraPos.z) : 99;
+          if (dCam < 3.2) {
+            _scl.setScalar(0.0001);
+            _pos.set(sx, -999, sz);
+          } else {
+            _pos.set(sx, sy, sz);
+            const r = 1.65 + ph * 4.2;
+            _scl.set(r, r * 0.92, 1.0);
+          }
+          if (cameraQuat) _quat.copy(cameraQuat);
+          else _quat.identity();
         }
         _mat.compose(_pos, _quat, _scl);
         smokeMesh.setMatrixAt(smIdx++, _mat);
       }
     }
+    _quat.identity();
     smokeMesh.instanceMatrix.needsUpdate = true;
 
     // Animate Harlem 125th St elevated 3-car MTA train strictly ON DECK (y = 25.85m above 25.71m viaduct!)
@@ -777,6 +816,7 @@ export function createCrisisSectorsSystem({ sampleTerrain, roadCraters } = {}) {
     strobeTex.dispose();
     smokeGeo.dispose();
     smokeMat.dispose();
+    smokeTex.dispose();
     trainGeo.dispose();
     trainMat.dispose();
   }

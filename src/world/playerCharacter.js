@@ -219,19 +219,48 @@ function buildWeaponArsenal() {
     meshes.pistol = mesh;
   }
 
-  // 2) M4A1 Tactical Carbine (receiver, quad-rail, magazine, optic, collapsible stock)
+  // 2) M4A1 Tactical Carbine (detailed 1-DC receiver split, vented M-LOK handguard, Picatinny rail teeth, EOTech sight, angled grip, crane stock)
   {
     const parts = [
-      makeBox(0.048, 0.068, 0.25, 0, 0.058, 0.08, 0x232830), // upper/lower receiver
-      makeBox(0.042, 0.050, 0.24, 0, 0.064, 0.31, 0x2c323b), // quad-rail handguard
-      makeCylZ(0.012, 0.014, 0.26, 6, 0, 0.065, 0.54, 0x191d23), // barrel
-      makeCylZ(0.018, 0.015, 0.055, 6, 0, 0.065, 0.69, 0x4b535e), // flash hider
-      makeBox(0.026, 0.115, 0.044, 0, -0.032, 0.00, 0x161a20, 0.26, 0, 0), // pistol grip
-      makeBox(0.030, 0.145, 0.058, 0, -0.042, 0.155, 0x343a42, -0.18, 0, 0), // 30-rd curved mag
-      makeCylZ(0.018, 0.018, 0.18, 6, 0, 0.060, -0.13, 0x242a32), // buffer tube
-      makeBox(0.040, 0.115, 0.115, 0, 0.032, -0.22, 0x1c2026), // buttstock
-      makeBox(0.034, 0.040, 0.095, 0, 0.110, 0.09, 0x1d232b), // red-dot optic body
-      makeBox(0.014, 0.034, 0.018, 0, 0.100, 0.44, 0x2b313a), // front sight post
+      // Upper & lower receiver split + dust cover & forward assist
+      makeBox(0.044, 0.036, 0.255, 0, 0.072, 0.085, 0x2a3038), // upper receiver
+      makeBox(0.048, 0.034, 0.215, 0, 0.041, 0.075, 0x1e232a), // lower receiver
+      makeBox(0.012, 0.016, 0.082, 0.024, 0.072, 0.11, 0x161a20), // ejection port dust cover
+      makeCylZ(0.008, 0.008, 0.028, 6, 0.027, 0.068, 0.025, 0x3b424d), // forward assist
+      makeBox(0.036, 0.010, 0.022, 0, 0.095, -0.026, 0x454e59), // charging handle latch
+      // Vented cylindrical M-LOK handguard + top Picatinny rail teeth
+      makeCylZ(0.024, 0.026, 0.26, 8, 0, 0.066, 0.325, 0x252b33), // free-float M-LOK shroud
+      makeBox(0.024, 0.008, 0.45, 0, 0.092, 0.23, 0x323942), // continuous top rail base
+      makeBox(0.026, 0.007, 0.016, 0, 0.098, 0.24, 0x454d58), // Picatinny lug 1
+      makeBox(0.026, 0.007, 0.016, 0, 0.098, 0.29, 0x454d58), // Picatinny lug 2
+      makeBox(0.026, 0.007, 0.016, 0, 0.098, 0.34, 0x454d58), // Picatinny lug 3
+      makeBox(0.026, 0.007, 0.016, 0, 0.098, 0.39, 0x454d58), // Picatinny lug 4
+      // Angled foregrip + textured grip panel accents
+      makeBox(0.024, 0.044, 0.095, 0, 0.032, 0.31, 0x1a1e24, 0.32, 0, 0), // angled foregrip
+      makeBox(0.006, 0.016, 0.14, -0.025, 0.066, 0.32, 0x14171b), // M-LOK slot strip L
+      makeBox(0.006, 0.016, 0.14, 0.025, 0.066, 0.32, 0x14171b), // M-LOK slot strip R
+      // Chrome-lined barrel + slotted birdcage flash hider + gas block
+      makeCylZ(0.011, 0.013, 0.25, 8, 0, 0.066, 0.545, 0x171b20), // barrel
+      makeBox(0.020, 0.032, 0.024, 0, 0.072, 0.445, 0x2f3640), // low-profile gas block
+      makeCylZ(0.016, 0.014, 0.062, 8, 0, 0.066, 0.692, 0x525b68), // birdcage flash hider
+      // Pistol grip, trigger guard & curved segmented 30-rd magazine
+      makeBox(0.026, 0.118, 0.044, 0, -0.034, -0.004, 0x161a20, 0.27, 0, 0), // pistol grip
+      makeBox(0.012, 0.008, 0.056, 0, 0.010, 0.064, 0x2c323b), // trigger guard
+      makeBox(0.029, 0.088, 0.054, 0, -0.016, 0.145, 0x383e46, -0.10, 0, 0), // mag upper segment
+      makeBox(0.028, 0.080, 0.052, 0, -0.082, 0.172, 0x2d333a, -0.34, 0, 0), // mag curved lower segment
+      // Buffer tube & ribbed SOPMOD crane buttstock
+      makeCylZ(0.018, 0.018, 0.20, 8, 0, 0.062, -0.135, 0x272d36), // buffer tube
+      makeBox(0.042, 0.052, 0.14, 0, 0.066, -0.225, 0x20252c), // cheek weld spine
+      makeBox(0.036, 0.088, 0.11, 0, 0.024, -0.235, 0x1b1f25, -0.18, 0, 0), // angled lower brace
+      makeBox(0.044, 0.118, 0.018, 0, 0.030, -0.292, 0x121519), // rubberized buttpad
+      // Open-window EOTech holographic sight + glowing micro red-dot center
+      makeBox(0.038, 0.014, 0.092, 0, 0.103, 0.095, 0x1c2128), // EOTech base hood
+      makeBox(0.006, 0.036, 0.068, -0.019, 0.124, 0.095, 0x282e37), // hood wall L
+      makeBox(0.006, 0.036, 0.068, 0.019, 0.124, 0.095, 0x282e37), // hood wall R
+      makeBox(0.044, 0.006, 0.072, 0, 0.143, 0.095, 0x2d343e), // hood bridge top
+      makeBox(0.005, 0.005, 0.005, 0, 0.124, 0.098, 0xff2e2e), // micro red-dot reticle!
+      // Flip-up iron front sight post
+      makeBox(0.014, 0.032, 0.018, 0, 0.108, 0.445, 0x353d47),
     ];
     const geo = mergeParts(parts);
     geometries.push(geo);
@@ -918,11 +947,23 @@ export function createPlayerCharacter(options = {}) {
       runSpeed1m: 2.367,
     };
 
+  let loadStarted = false;
   let readyPromise = Promise.resolve(false);
-  if (options.autoLoad !== false && typeof window !== "undefined" && typeof fetch === "function") {
+  function ensureLoaded() {
+    if (rigLoaded) return Promise.resolve(true);
+    if (loadStarted) return readyPromise;
+    if (typeof window === "undefined" || typeof fetch !== "function") return Promise.resolve(false);
+    loadStarted = true;
     readyPromise = loadPedestrianTemplate({ ...baseSpec, url: options.modelUrl || PROTAGONIST_GLB_URL })
       .then((tpl) => (tpl ? installTemplate(tpl) : false))
-      .catch(() => false);
+      .catch(() => {
+        loadStarted = false;
+        return false;
+      });
+    return readyPromise;
+  }
+  if (options.autoLoad !== false) {
+    ensureLoaded();
   }
 
   async function loadFromBuffer(arrayBuffer) {
@@ -2260,6 +2301,7 @@ export function createPlayerCharacter(options = {}) {
   }
 
   function enterMode(x, z, yaw, yHint = null) {
+    ensureLoaded();
     if (isWarmupActive) {
       isWarmupActive = false;
       actorPivot.scale.set(1, 1, 1);
@@ -2447,6 +2489,7 @@ export function createPlayerCharacter(options = {}) {
   function setWarmup(on, cam = null) {
     const enable = Boolean(on);
     if (enable) {
+      ensureLoaded();
       isWarmupActive = true;
       let wx = posX;
       let wy = posY;
@@ -2596,6 +2639,7 @@ export function createPlayerCharacter(options = {}) {
       _state.armor = armor;
       return armor;
     },
+    ensureLoaded,
     whenReady: () => readyPromise,
     loadFromBuffer,
     setWarmup,

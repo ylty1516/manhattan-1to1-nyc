@@ -110,6 +110,124 @@ function makeSubwayTileTexture() {
   return tex;
 }
 
+function makeStationSignTexture() {
+  if (typeof document !== "undefined") {
+    const c = document.createElement("canvas");
+    c.width = 512;
+    c.height = 128;
+    const ctx = c.getContext("2d");
+    if (ctx) {
+      ctx.fillStyle = "#111518";
+      ctx.fillRect(0, 0, 512, 128);
+      ctx.fillStyle = "#e5e7eb";
+      ctx.fillRect(10, 14, 492, 4);
+      // Iconic blue MTA C/E line bullets
+      for (const [cx, lbl] of [[52, "C"], [104, "E"]]) {
+        ctx.fillStyle = "#0039a6";
+        ctx.beginPath();
+        ctx.arc(cx, 66, 22, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = "#ffffff";
+        ctx.font = "bold 28px Helvetica, Arial, sans-serif";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(lbl, cx, 67);
+      }
+      ctx.fillStyle = "#f8fafc";
+      ctx.font = "bold 36px Helvetica, Arial, sans-serif";
+      ctx.textAlign = "left";
+      ctx.textBaseline = "middle";
+      ctx.fillText("SPRING ST", 148, 56);
+      ctx.fillStyle = "#cbd5e1";
+      ctx.font = "600 18px Helvetica, Arial, sans-serif";
+      ctx.fillText("DOWNTOWN · SOHO", 150, 94);
+      const tex = new THREE.CanvasTexture(c);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.anisotropy = 4;
+      return tex;
+    }
+  }
+  const d = new Uint8Array([18, 22, 26, 255]);
+  const tex = new THREE.DataTexture(d, 1, 1, THREE.RGBAFormat);
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function makeMtaTrainTexture() {
+  if (typeof document !== "undefined") {
+    const c = document.createElement("canvas");
+    c.width = 512;
+    c.height = 256;
+    const ctx = c.getContext("2d");
+    if (ctx) {
+      // Brushed stainless steel base + horizontal fluting lines
+      const gr = ctx.createLinearGradient(0, 0, 0, 256);
+      gr.addColorStop(0, "#aeb8c0");
+      gr.addColorStop(0.5, "#8f9aa3");
+      gr.addColorStop(1, "#67727b");
+      ctx.fillStyle = gr;
+      ctx.fillRect(0, 0, 512, 256);
+      ctx.fillStyle = "rgba(255,255,255,0.08)";
+      for (let y = 148; y < 236; y += 8) ctx.fillRect(0, y, 512, 2);
+      ctx.fillStyle = "rgba(0,0,0,0.14)";
+      for (let y = 151; y < 239; y += 8) ctx.fillRect(0, y, 512, 2);
+      // Iconic MTA blue belt stripe
+      ctx.fillStyle = "#164685";
+      ctx.fillRect(0, 128, 512, 24);
+      // Dark window band + 6 recessed tinted bays + 2 center sliding door seams
+      const drawWin = (x, y, w, h, lit = false) => {
+        ctx.fillStyle = "#1b2126";
+        ctx.fillRect(x - 3, y - 3, w + 6, h + 6);
+        ctx.fillStyle = lit ? "#856a3b" : "#0e1721";
+        ctx.fillRect(x, y, w, h);
+        ctx.fillStyle = "rgba(180,210,240,0.12)";
+        ctx.fillRect(x + 2, y + 2, w - 4, 12);
+      };
+      // Left doors
+      ctx.fillStyle = "#5d6871";
+      ctx.fillRect(18, 42, 62, 186);
+      ctx.strokeStyle = "#11161b";
+      ctx.lineWidth = 3;
+      ctx.strokeRect(18, 42, 62, 186);
+      ctx.beginPath(); ctx.moveTo(49, 42); ctx.lineTo(49, 228); ctx.stroke();
+      drawWin(24, 58, 19, 54); drawWin(55, 58, 19, 54);
+      // Mid passenger windows
+      drawWin(96, 56, 56, 56);
+      drawWin(166, 56, 56, 56);
+      // Center doors
+      ctx.fillStyle = "#5d6871";
+      ctx.fillRect(236, 42, 62, 186);
+      ctx.strokeRect(236, 42, 62, 186);
+      ctx.beginPath(); ctx.moveTo(267, 42); ctx.lineTo(267, 228); ctx.stroke();
+      drawWin(242, 58, 19, 54); drawWin(273, 58, 19, 54);
+      // Right passenger windows
+      drawWin(314, 56, 56, 56);
+      drawWin(384, 56, 56, 56);
+      // Right doors
+      ctx.fillStyle = "#5d6871";
+      ctx.fillRect(452, 42, 46, 186);
+      ctx.strokeRect(452, 42, 46, 186);
+      drawWin(460, 58, 30, 54);
+      // Amber destination LED strip
+      ctx.fillStyle = "#111518";
+      ctx.fillRect(156, 26, 76, 16);
+      ctx.fillStyle = "#f59e0b";
+      ctx.fillRect(162, 30, 64, 8);
+      // Subtle lower grime band
+      ctx.fillStyle = "rgba(28,24,18,0.38)";
+      ctx.fillRect(0, 226, 512, 30);
+      const tex = new THREE.CanvasTexture(c);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.anisotropy = 4;
+      return tex;
+    }
+  }
+  const d = new Uint8Array([140, 150, 160, 255]);
+  const tex = new THREE.DataTexture(d, 1, 1, THREE.RGBAFormat);
+  tex.needsUpdate = true;
+  return tex;
+}
+
 export function createSubwayDungeon({
   sampleTerrain,
   anchorLat = 40.72180,
@@ -163,6 +281,19 @@ export function createSubwayDungeon({
     metalness: 0.35,
   });
 
+  const signTex = makeStationSignTexture();
+  const signMat = new THREE.MeshBasicMaterial({ map: signTex });
+  const signGeo = new THREE.BoxGeometry(3.8, 0.72, 0.14);
+  const trainTex = makeMtaTrainTexture();
+  const trainBodyMat = new THREE.MeshStandardMaterial({
+    map: trainTex,
+    roughness: 0.44,
+    metalness: 0.62,
+    envMapIntensity: 0.7,
+  });
+  const trainCarGeo = new THREE.BoxGeometry(2.8, 2.6, 14.6);
+  const sharedCrateGeo = new THREE.BoxGeometry(1.15, 0.78, 0.82);
+
   // Entrance kiosk at street level (offset slightly onto Broadway open edge)
   const kioskX = ax + 8.0;
   const kioskZ = az + 14.0;
@@ -190,33 +321,33 @@ export function createSubwayDungeon({
     g.box(kioskX, kioskY + 2.9, kioskZ + 2.2, 3.8, 0.55, 0.26, 0x191f23);
     // Dark stairwell pit visual slab
     g.box(kioskX, kioskY + 0.04, kioskZ, 3.3, 0.08, 4.4, 0x0b1218);
-    // Irregular Chinatown / SoHo narrow back-alley cover props (dumpsters, containers, sandbags, fences)
+    // Irregular Chinatown / SoHo side-alley cover props (strictly outside main Broadway/avenue center corridor!)
     const alleyRng = mulberry32(99173);
     const anchors = [
       { cx: chinatown.x, cz: chinatown.z },
       { cx: ax, cz: az },
     ];
     for (const anc of anchors) {
-      for (let i = 0; i < 18; i++) {
-        const ang = (i / 18) * Math.PI * 2 + (alleyRng() - 0.5) * 0.45;
-        const rad = 18 + alleyRng() * 58;
+      for (let i = 0; i < 14; i++) {
+        const ang = (i / 14) * Math.PI * 2 + (alleyRng() - 0.5) * 0.35;
+        const rad = 24 + alleyRng() * 52;
         const px = anc.cx + Math.cos(ang) * rad;
         const pz = anc.cz + Math.sin(ang) * rad;
+        // Keep central driving lanes clear so vehicles never clip blank fences mid-avenue!
+        if (Math.abs(px - anc.cx) < 16.5) continue;
         const py = (typeof sampleTerrain === "function" ? sampleTerrain(px, pz) : surfaceY) + 0.35;
         const pick = i % 4;
         if (pick === 0) {
-          // Olive dumpster
-          g.box(px, py + 0.72, pz, 2.1, 1.4, 1.35, 0x2c4b37);
-          g.box(px, py + 1.46, pz, 2.16, 0.14, 1.42, 0x1d2326);
+          g.box(px, py + 0.68, pz, 1.9, 1.32, 1.25, 0x2c4b37);
+          g.box(px, py + 1.38, pz, 1.96, 0.12, 1.32, 0x1d2326);
         } else if (pick === 1) {
-          // Corrugated rusted cargo crate / small container
-          g.box(px, py + 1.25, pz, 3.6, 2.4, 2.1, alleyRng() > 0.5 ? 0x6b3a2e : 0x34495e);
+          g.box(px, py + 1.15, pz, 3.2, 2.2, 1.9, alleyRng() > 0.5 ? 0x6b3a2e : 0x34495e);
         } else if (pick === 2) {
-          // Sandbag tactical cover corner
-          g.box(px, py + 0.42, pz, 2.8, 0.85, 0.65, 0x9c8b68);
+          g.box(px, py + 0.40, pz, 2.6, 0.80, 0.60, 0x9c8b68);
         } else {
-          // Narrow steel alley barrier fence
-          g.box(px, py + 0.95, pz, 3.2, 1.9, 0.14, 0x4b5563);
+          // Low concrete-and-steel tactical barricade (never a 1.9m opaque blank wall!)
+          g.box(px, py + 0.42, pz, 2.8, 0.82, 0.38, 0x646b73);
+          g.box(px, py + 0.90, pz, 2.8, 0.18, 0.30, 0xd97706);
         }
       }
     }
@@ -239,12 +370,11 @@ export function createSubwayDungeon({
   function clearDynamic() {
     for (const m of dynamicMeshes) {
       undergroundGroup.remove(m);
-      m.geometry?.dispose?.();
+      if (m.userData?.ownsGeo !== false) m.geometry?.dispose?.();
     }
     dynamicMeshes = [];
     while (crateMeshGroup.children.length > 0) {
-      const ch = crateMeshGroup.children.pop();
-      ch.geometry?.dispose?.();
+      crateMeshGroup.children.pop();
     }
     crates = [];
     ambushPoints = [];
@@ -315,20 +445,23 @@ export function createSubwayDungeon({
       });
     }
 
-    // Abandoned 3-Car MTA Train on West Track (seeded 2 open bypass doors visual)
+    // Abandoned 3-Car MTA Train on West Track (textured stainless steel w/ 6 bays + twin sliding doors!)
     const openCarA = Math.floor(rng() * 3);
+    const createdTrainMeshes = [];
     for (let c = 0; c < 3; c++) {
       const cz = az - 18 + c * 15.8;
       const tx = ax - 9.4;
       const base = subY + 0.65;
-      trainG.box(tx, base + 1.4, cz, 2.8, 2.6, 14.6, 0x9aa6ae); // body
-      trainG.box(tx, base + 1.35, cz, 2.86, 0.42, 14.7, 0x1e4e8c); // MTA blue stripe
-      trainG.box(tx, base + 2.75, cz, 2.6, 0.28, 14.4, 0xcbd5e1); // roof
-      // Dark interior windows / open door highlight
+      const car = new THREE.Mesh(trainCarGeo, trainBodyMat);
+      car.name = `Subway_MTA_Car_${c}`;
+      car.position.set(tx, base + 1.4, cz);
+      car.userData.ownsGeo = false;
+      undergroundGroup.add(car);
+      createdTrainMeshes.push(car);
+      trainG.box(tx, base + 2.75, cz, 2.6, 0.26, 14.4, 0xcbd5e1); // roof
       if (c === openCarA) {
-        lightG.box(tx + 1.44, base + 1.45, cz, 0.08, 1.8, 1.6, 0xfbbf24);
-      } else {
-        metalG.box(tx + 1.42, base + 1.65, cz, 0.06, 0.9, 10.4, 0x182635);
+        // Subtle dim warm interior doorway glow strip indicating pass-through car
+        lightG.box(tx + 1.42, base + 1.32, cz, 0.03, 1.42, 0.88, 0x7c5c2a);
       }
     }
 
@@ -339,10 +472,17 @@ export function createSubwayDungeon({
     }
     lightG.box(ax, ceilY - 0.4, az - 44.5, 1.6, 0.4, 0.2, 0xef4444);
     lightG.box(ax, ceilY - 0.4, az + 44.5, 1.6, 0.4, 0.2, 0xef4444);
-    // Backlit green subway station signage
-    lightG.box(ax, ceilY - 0.85, az + 4, 3.6, 0.55, 0.16, 0x10b981);
+    // Crisp black-enamel MTA Station Signboard ("SPRING ST · C/E")
+    const signMesh = new THREE.Mesh(signGeo, signMat);
+    signMesh.name = "Subway_MTA_Station_Sign";
+    signMesh.position.set(ax, ceilY - 0.85, az + 4);
+    signMesh.userData.ownsGeo = false;
+    undergroundGroup.add(signMesh);
+    // Mounting steel rods
+    metalG.box(ax - 1.5, ceilY - 0.30, az + 4, 0.06, 0.62, 0.06, 0x334155);
+    metalG.box(ax + 1.5, ceilY - 0.30, az + 4, 0.06, 0.62, 0.06, 0x334155);
 
-    // 3 Seeded Supply Crates ([E] pickup)
+    // 3 Seeded Supply Crates ([E] pickup) sharing 1 cached geometry
     const crateSpots = [
       { x: ax + 1.8, z: az - 28 },
       { x: ax - 2.0, z: az - 8 },
@@ -350,10 +490,9 @@ export function createSubwayDungeon({
       { x: ax - 1.5, z: az + 29 },
       { x: ax + 3.0, z: az - 14 },
     ].sort(() => rng() - 0.5);
-    const crateGeo = new THREE.BoxGeometry(1.15, 0.78, 0.82);
     for (let i = 0; i < 3; i++) {
       const sp = crateSpots[i];
-      const cm = new THREE.Mesh(crateGeo, crateMat);
+      const cm = new THREE.Mesh(sharedCrateGeo, crateMat);
       cm.position.set(sp.x, subY + 1.29, sp.z);
       crateMeshGroup.add(cm);
       crates.push({ id: `sub_crate_${i}`, x: sp.x, y: subY + 0.9, z: sp.z, looted: false, mesh: cm });
@@ -372,11 +511,11 @@ export function createSubwayDungeon({
     const mMetal = new THREE.Mesh(metalG.toGeometry(), metalMat);
     mMetal.name = "Subway_Steel_Beams_Rails_Turnstiles";
     const mTrain = new THREE.Mesh(trainG.toGeometry(), metalMat);
-    mTrain.name = "Subway_Abandoned_MTA_Train";
+    mTrain.name = "Subway_Abandoned_MTA_Train_Roofs";
     const mLights = new THREE.Mesh(lightG.toGeometry(), emissiveMat);
     mLights.name = "Subway_Emissive_Lights_Signs";
     undergroundGroup.add(mTile, mMetal, mTrain, mLights);
-    dynamicMeshes = [mTile, mMetal, mTrain, mLights];
+    dynamicMeshes = [mTile, mMetal, mTrain, mLights, signMesh, ...createdTrainMeshes];
   }
   regenerate(currentSeed);
 
@@ -497,6 +636,13 @@ export function createSubwayDungeon({
     metalMat.dispose();
     emissiveMat.dispose();
     crateMat.dispose();
+    signTex.dispose();
+    signMat.dispose();
+    signGeo.dispose();
+    trainTex.dispose();
+    trainBodyMat.dispose();
+    trainCarGeo.dispose();
+    sharedCrateGeo.dispose();
   }
 
   return {

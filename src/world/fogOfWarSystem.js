@@ -359,14 +359,41 @@ export function createFogOfWarSystem({ sampleTerrain, onRadioMessage, onCaptureB
   pingInst.renderOrder = 13;
   group.add(pingInst);
 
-  // ---------- 1-DC Instanced Green Tactical Smoke Flares (max 40 puffs) ----------
+  // ---------- 1-DC Instanced Soft Billboard Green Tactical Smoke Flares (max 40 puffs) ----------
+  const smokeTex = (() => {
+    const S = 64;
+    const data = new Uint8Array(S * S * 4);
+    for (let y = 0; y < S; y++) {
+      const ny = (y / (S - 1)) * 2 - 1;
+      for (let x = 0; x < S; x++) {
+        const nx = (x / (S - 1)) * 2 - 1;
+        const r = Math.hypot(nx, ny);
+        const wisp = 0.80 + 0.14 * Math.sin(nx * 4.8 + ny * 3.9) * Math.cos(nx * 3.4 - ny * 4.5);
+        const edge = Math.max(0, 1.0 - r / Math.max(0.55, wisp));
+        const a = Math.min(1, edge * edge * (1.2 - 0.2 * edge));
+        const idx = (y * S + x) * 4;
+        data[idx] = 255;
+        data[idx + 1] = 255;
+        data[idx + 2] = 255;
+        data[idx + 3] = Math.round(a * 255);
+      }
+    }
+    const t = new THREE.DataTexture(data, S, S, THREE.RGBAFormat);
+    t.minFilter = THREE.LinearFilter;
+    t.magFilter = THREE.LinearFilter;
+    t.generateMipmaps = false;
+    t.needsUpdate = true;
+    return t;
+  })();
   const MAX_SMOKE = 40;
-  const smokeGeo = new THREE.DodecahedronGeometry(1.15, 0);
+  const smokeGeo = new THREE.PlaneGeometry(1.0, 1.0);
   const smokeMat = new THREE.MeshBasicMaterial({
+    map: smokeTex,
     color: 0x34d399,
     transparent: true,
-    opacity: 0.48,
+    opacity: 0.44,
     depthWrite: false,
+    side: THREE.DoubleSide,
   });
   const smokeInst = new THREE.InstancedMesh(smokeGeo, smokeMat, MAX_SMOKE);
   smokeInst.name = "FogOfWar_GreenSmokeFlares";
@@ -530,7 +557,7 @@ export function createFogOfWarSystem({ sampleTerrain, onRadioMessage, onCaptureB
     pingInst.visible = isCommanderVisible && radioPings.length > 0;
   }
 
-  function update(dt, elapsed, playerPos, isSoldierActive, squads = [], zombieHorde = null, isCommanderView = true) {
+  function update(dt, elapsed, playerPos, isSoldierActive, squads = [], zombieHorde = null, isCommanderView = true, camera = null) {
     const safeDt = Math.min(Math.max(dt || 0, 0), 0.1);
     setCommanderView(isCommanderView);
     canopyMat.uniforms.uTime.value = elapsed || 0;
@@ -639,7 +666,8 @@ export function createFogOfWarSystem({ sampleTerrain, onRadioMessage, onCaptureB
       pingInst.instanceMatrix.needsUpdate = true;
     }
 
-    // Sync Green Tactical Smoke Flares (visible in BOTH FPS & Commander views!)
+    // Sync Green Tactical Smoke Flares (soft camera-facing billboards, proximity culled)
+    const hasCamS = Boolean(camera && camera.position);
     let sCount = 0;
     for (let fi = 0; fi < smokeFlares.length; fi++) {
       const fl = smokeFlares[fi];
@@ -647,10 +675,12 @@ export function createFogOfWarSystem({ sampleTerrain, onRadioMessage, onCaptureB
         const ph = ((elapsed * 0.85 + k * 0.1 + fi * 0.33) % 1.0);
         const sx = fl.x + Math.sin(elapsed * 1.5 + k * 1.7) * (0.4 + ph * 2.8);
         const sz = fl.z + Math.cos(elapsed * 1.3 + k * 2.1) * (0.4 + ph * 2.8);
-        const sy = fl.y + 0.4 + ph * 28.0;
-        const sc = 0.45 + ph * 2.1;
+        const sy = fl.y + 0.6 + ph * 24.0;
+        if (hasCamS && Math.hypot(sx - camera.position.x, sy - camera.position.y, sz - camera.position.z) < 2.8) continue;
+        const sc = 0.85 + ph * 1.95;
         _pos.set(sx, sy, sz);
-        _quat.identity();
+        if (camera && camera.quaternion) _quat.copy(camera.quaternion);
+        else _quat.identity();
         _scl.setScalar(sc);
         smokeInst.setMatrixAt(sCount, _mat.compose(_pos, _quat, _scl));
         sCount++;
@@ -681,6 +711,7 @@ export function createFogOfWarSystem({ sampleTerrain, onRadioMessage, onCaptureB
     pingMat.dispose();
     smokeGeo.dispose();
     smokeMat.dispose();
+    smokeTex.dispose();
   }
 
   return {

@@ -1910,6 +1910,27 @@ export function rigTripoGltfScene(gltfScene, spec, sharedTextures, calibrationOv
     if (SIREN_ROOF_RE.test(fullName)) hasRoofSirenPart = true;
 
     const geo = src.geometry.clone();
+    // Dequantize KHR_mesh_quantization (Int16/Int8/normalized/interleaved) attributes into Float32
+    // BEFORE bakeMatrix applyMatrix4(), otherwise Three.js writes metric coords back into Int16 -> clamped/hollow shells!
+    const deqNames = ["position", "normal", "tangent", "uv", "uv1"];
+    for (let ai = 0; ai < deqNames.length; ai++) {
+      const an = deqNames[ai];
+      const attr = geo.getAttribute(an);
+      if (!attr || (!attr.isInterleavedBufferAttribute && !attr.normalized && attr.array instanceof Float32Array)) {
+        continue;
+      }
+      const itemSize = attr.itemSize;
+      const count = attr.count;
+      const out = new Float32Array(count * itemSize);
+      for (let k = 0; k < count; k++) {
+        const o = k * itemSize;
+        if (itemSize >= 1) out[o] = attr.getX(k);
+        if (itemSize >= 2) out[o + 1] = attr.getY(k);
+        if (itemSize >= 3) out[o + 2] = attr.getZ(k);
+        if (itemSize >= 4) out[o + 3] = attr.getW(k);
+      }
+      geo.setAttribute(an, new THREE.BufferAttribute(out, itemSize, false));
+    }
     const bakeMatrix = new THREE.Matrix4().multiplyMatrices(normMat, src.matrixWorld);
     geo.applyMatrix4(bakeMatrix);
     if (!geo.getAttribute("normal")) geo.computeVertexNormals();

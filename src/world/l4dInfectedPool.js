@@ -221,8 +221,8 @@ export function createL4DInfectedPool({ sampleTerrain, maxActors = MAX_L4D_ACTOR
         m.color.copy(m.userData._l4dBaseColor).multiply(_tintCol);
       }
       if (m.emissive) {
-        m.emissive.setHex(isFlashing ? 0xef4444 : look.em);
-        m.emissiveIntensity = isFlashing ? 0.95 : look.emStr;
+        m.emissive.setHex(isFlashing ? 0x7a1212 : look.em);
+        m.emissiveIntensity = isFlashing ? 0.28 : look.emStr;
       }
     }
   }

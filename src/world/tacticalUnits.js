@@ -562,11 +562,11 @@ export function createTacticalUnitsSystem({
 
   // 2-DC Pooled Combat Tracers & Muzzle Flashes (0 idle DCs, additive, zero PointLight toggles!)
   const MAX_TRACERS = 96;
-  const tracerGeo = new THREE.BoxGeometry(0.14, 0.14, 2.5);
+  const tracerGeo = new THREE.BoxGeometry(0.032, 0.032, 1.35);
   const tracerMat = new THREE.MeshBasicMaterial({
     color: 0xffffff,
     transparent: true,
-    opacity: 0.96,
+    opacity: 0.88,
     blending: THREE.AdditiveBlending,
     depthWrite: false,
   });
@@ -584,14 +584,42 @@ export function createTacticalUnitsSystem({
   let tracersFired = 0;
   let shellsFired = 0;
 
+  const muzzleTex = (() => {
+    const S = 64;
+    const data = new Uint8Array(S * S * 4);
+    for (let y = 0; y < S; y++) {
+      const ny = (y / (S - 1)) * 2 - 1;
+      for (let x = 0; x < S; x++) {
+        const nx = (x / (S - 1)) * 2 - 1;
+        const r = Math.hypot(nx, ny);
+        const core = Math.exp(-r * r * 10.5);
+        const halo = Math.max(0, 1 - r);
+        const star = Math.exp(-Math.min(Math.abs(nx), Math.abs(ny)) * 10.0) * halo * halo * 0.35;
+        const a = Math.min(1, core * 0.95 + halo * halo * halo * 0.65 + star);
+        const idx = (y * S + x) * 4;
+        data[idx] = Math.round(Math.min(1, a * 1.05) * 255);
+        data[idx + 1] = Math.round(Math.min(1, a * (0.76 + 0.24 * core)) * 255);
+        data[idx + 2] = Math.round(Math.min(1, a * (0.34 + 0.66 * core)) * 255);
+        data[idx + 3] = Math.round(a * 255);
+      }
+    }
+    const t = new THREE.DataTexture(data, S, S, THREE.RGBAFormat);
+    t.minFilter = THREE.LinearFilter;
+    t.magFilter = THREE.LinearFilter;
+    t.generateMipmaps = false;
+    t.needsUpdate = true;
+    return t;
+  })();
   const MAX_MUZZLES = 32;
-  const muzzleGeo = new THREE.SphereGeometry(0.46, 6, 5);
+  const muzzleGeo = new THREE.PlaneGeometry(1.0, 1.0);
   const muzzleMat = new THREE.MeshBasicMaterial({
-    color: 0xffe08a,
+    map: muzzleTex,
+    color: 0xffd98a,
     transparent: true,
-    opacity: 0.94,
+    opacity: 0.92,
     blending: THREE.AdditiveBlending,
     depthWrite: false,
+    side: THREE.DoubleSide,
   });
   const muzzleMesh = new THREE.InstancedMesh(muzzleGeo, muzzleMat, MAX_MUZZLES);
   muzzleMesh.name = "TacticalUnits_Muzzles";
@@ -702,7 +730,7 @@ export function createTacticalUnitsSystem({
     tracersFired++;
     const mz = muzzleSlots[muzzleCursor];
     muzzleCursor = (muzzleCursor + 1) % MAX_MUZZLES;
-    mz.active = true; mz.x = sx; mz.y = sy; mz.z = sz; mz.t = 0; mz.dur = 0.08; mz.s = hex === 0xfbbf24 ? 1.3 : 0.85;
+    mz.active = true; mz.x = sx; mz.y = sy; mz.z = sz; mz.t = 0; mz.dur = 0.075; mz.s = hex === 0xfbbf24 ? 0.58 : 0.40;
   }
 
   function nudgeOutOfBuilding(x, z, radius) {
@@ -1314,19 +1342,31 @@ export function createTacticalUnitsSystem({
     if (chopper.tailRotor) chopper.tailRotor.rotation.x = elapsed * 36.0;
     if (chopper.searchlight) chopper.searchlight.visible = (nightFactor || 0) > 0.25;
 
-    // Pooled tracers & muzzles (STRICTLY uses `_fxScl`!)
+    // Pooled tracers & muzzles (STRICTLY uses `_fxScl` + camera-proximity hide so lenses stay clean!)
+    const camPosX = camera ? camera.position.x : 0;
+    const camPosY = camera ? camera.position.y : 0;
+    const camPosZ = camera ? camera.position.z : 0;
+    const hasCamPos = Boolean(camera && camera.position);
     let tAlive = 0;
     for (let i = 0; i < MAX_TRACERS; i++) {
       const tr = tracerSlots[i];
       if (!tr.active) continue;
       tr.t += dt;
       if (tr.t >= tr.dur) { tr.active = false; continue; }
+      if (hasCamPos) {
+        const dStart = Math.hypot(tr.sx - camPosX, tr.sy - camPosY, tr.sz - camPosZ);
+        if (dStart < 1.8) continue;
+      }
       const u = tr.t / tr.dur;
       _pos.set(tr.sx + (tr.tx - tr.sx) * u, tr.sy + (tr.ty - tr.sy) * u, tr.sz + (tr.tz - tr.sz) * u);
+      if (hasCamPos) {
+        const dCur = Math.hypot(_pos.x - camPosX, _pos.y - camPosY, _pos.z - camPosZ);
+        if (dCur < 1.5) continue;
+      }
       _look.set(tr.tx, tr.ty, tr.tz);
       _rotMat.lookAt(_pos, _look, _up);
       _quat.setFromRotationMatrix(_rotMat);
-      _fxScl.set(1, 1, Math.max(0.6, Math.min(2.2, Math.hypot(tr.tx - tr.sx, tr.tz - tr.sz) * 0.08)));
+      _fxScl.set(1, 1, Math.max(0.5, Math.min(1.5, Math.hypot(tr.tx - tr.sx, tr.tz - tr.sz) * 0.045)));
       tracerMesh.setMatrixAt(tAlive, _mat.compose(_pos, _quat, _fxScl));
       _col.setHex(tr.hex);
       tracerMesh.setColorAt(tAlive, _col);
@@ -1345,8 +1385,13 @@ export function createTacticalUnitsSystem({
       if (!mz.active) continue;
       mz.t += dt;
       if (mz.t >= mz.dur) { mz.active = false; continue; }
+      if (hasCamPos) {
+        const dCam = Math.hypot(mz.x - camPosX, mz.y - camPosY, mz.z - camPosZ);
+        if (dCam < 2.6) continue;
+      }
       _pos.set(mz.x, mz.y, mz.z);
-      _quat.identity();
+      if (camera && camera.quaternion) _quat.copy(camera.quaternion);
+      else _quat.identity();
       _fxScl.setScalar(mz.s * (1.0 - (mz.t / mz.dur) * 0.55));
       muzzleMesh.setMatrixAt(mAlive, _mat.compose(_pos, _quat, _fxScl));
       mAlive++;
@@ -1499,7 +1544,7 @@ export function createTacticalUnitsSystem({
             sq.fireCd = sq.isMobile ? 0.19 : sq.id === "infantry" ? 0.34 : 0.40;
             const spreadX = (Math.random() - 0.5) * 1.4;
             const spreadZ = (Math.random() - 0.5) * 1.4;
-            const tHex = sq.isMobile ? sq.hex : 0xffe08a;
+            const tHex = 0xffd27a;
             spawnTracer(sq.x + spreadX, sq.y + 2.3, sq.z + spreadZ, tgt.x, tgt.y, tgt.z, tHex, 0.11);
             emitSfx(sq.id === "nypd" ? "pistol" : "rifle", nowSec, 28);
             zombieHorde.damageZombie(tgt.idx, 24 * mult, (tgt.x - sq.x) * 0.04, (tgt.z - sq.z) * 0.04);
@@ -1725,7 +1770,7 @@ export function createTacticalUnitsSystem({
     baseRingGeo.dispose();
     barrierGeo.dispose();
     tracerGeo.dispose(); tracerMat.dispose();
-    muzzleGeo.dispose(); muzzleMat.dispose();
+    muzzleGeo.dispose(); muzzleMat.dispose(); muzzleTex.dispose();
     m1CoaxRing.geometry.dispose(); m1CoaxRing.material.dispose();
     m1MainRing.geometry.dispose(); m1MainRing.material.dispose();
     emsHealRing.geometry.dispose(); emsHealRing.material.dispose();

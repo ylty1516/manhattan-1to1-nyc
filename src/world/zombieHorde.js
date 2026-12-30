@@ -247,15 +247,57 @@ export function createZombieHordeSystem({
     return m;
   });
 
-  // 1-DC Pooled Burst / Toxic-Lime / Crimson Hit VFX (0 idle DCs, ZERO PointLight toggles!)
+  // 1-DC Soft Billboard Burst / Toxic-Mist / Crimson Droplet FX (0 idle DCs, ZERO dodecahedron polygons!)
   const MAX_FX = 96;
-  const fxGeo = new THREE.DodecahedronGeometry(0.52, 0);
+  const fxTex = (() => {
+    const S = 64;
+    const data = new Uint8Array(S * S * 4);
+    for (let y = 0; y < S; y++) {
+      const ny = (y / (S - 1)) * 2 - 1;
+      for (let x = 0; x < S; x++) {
+        const nx = (x / (S - 1)) * 2 - 1;
+        const r = Math.hypot(nx, ny);
+        const h1 = Math.sin(nx * 5.2 + ny * 3.7) * Math.cos(nx * 3.1 - ny * 4.9);
+        const h2 = Math.sin((nx + 0.4) * 11.3 - (ny - 0.3) * 9.7);
+        const wisp = 0.80 + 0.14 * h1 + 0.06 * h2;
+        const edge = Math.max(0, 1.0 - r / Math.max(0.55, wisp));
+        const a = Math.min(1, edge * edge * (1.25 - 0.25 * edge));
+        const idx = (y * S + x) * 4;
+        data[idx] = 255;
+        data[idx + 1] = 255;
+        data[idx + 2] = 255;
+        data[idx + 3] = Math.round(a * 255);
+      }
+    }
+    const t = new THREE.DataTexture(data, S, S, THREE.RGBAFormat);
+    t.minFilter = THREE.LinearFilter;
+    t.magFilter = THREE.LinearFilter;
+    t.generateMipmaps = false;
+    t.needsUpdate = true;
+    return t;
+  })();
+  const fxGeo = new THREE.PlaneGeometry(1.0, 1.0);
+  const fxAlphaArr = new Float32Array(MAX_FX);
+  const fxAlphaAttr = new THREE.InstancedBufferAttribute(fxAlphaArr, 1);
+  fxAlphaAttr.setUsage(THREE.DynamicDrawUsage);
+  fxGeo.setAttribute("aFxAlpha", fxAlphaAttr);
   const fxMat = new THREE.MeshBasicMaterial({
+    map: fxTex,
     color: 0xffffff,
     transparent: true,
-    opacity: 0.62,
+    opacity: 0.85,
     depthWrite: false,
+    side: THREE.DoubleSide,
   });
+  fxMat.customProgramCacheKey = () => "nyc-zombie-fx-soft-billboard-v1";
+  fxMat.onBeforeCompile = (shader) => {
+    shader.vertexShader = shader.vertexShader
+      .replace("#include <common>", "#include <common>\nattribute float aFxAlpha;\nvarying float vFxAlpha;")
+      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvFxAlpha = aFxAlpha;");
+    shader.fragmentShader = shader.fragmentShader
+      .replace("#include <common>", "#include <common>\nvarying float vFxAlpha;")
+      .replace("#include <map_fragment>", "#include <map_fragment>\ndiffuseColor.a *= vFxAlpha;\nif (diffuseColor.a < 0.008) discard;");
+  };
   const fxMesh = new THREE.InstancedMesh(fxGeo, fxMat, MAX_FX);
   fxMesh.name = "ZombieHorde_ImpactBurstFX";
   fxMesh.count = 0;
@@ -483,8 +525,8 @@ export function createZombieHordeSystem({
   }
 
   function detonateBomber(x, y, z, selfIdx) {
-    spawnFxBurst(x, y + 1.0, z, 12, C_TOXIC_LIME, 0.45, 2.5, 5.8, 0.85);
-    spawnFxBurst(x, y + 0.8, z, 6, 0xecb63e, 0.35, 1.8, 4.4, 0.45);
+    spawnFxBurst(x, y + 0.9, z, 10, 0x8ea832, 0.35, 1.45, 4.2, 0.68);
+    spawnFxBurst(x, y + 0.7, z, 5, 0xd99b2e, 0.25, 1.05, 3.6, 0.38);
     if (typeof triggerBlastAudio === "function") triggerBlastAudio({ x, y, z });
     if (buildingDestruction?.triggerBlastFlash) {
       buildingDestruction.triggerBlastFlash(x, y + 1.2, z, 40.0, 42.0, 0.24);
@@ -524,11 +566,11 @@ export function createZombieHordeSystem({
       if (kind === KIND_BOMBER) {
         detonateBomber(x, y, z, idx);
       } else {
-        spawnFxBurst(x, y + 0.9, z, 4, 0x8f1d1d, 0.22, 0.65, 3.2, 0.42);
+        spawnFxBurst(x, y + 0.9, z, 4, 0x7c1717, 0.12, 0.38, 3.0, 0.32);
       }
       return { killed: true, kind, x, y, z };
     }
-    spawnFxBurst(x, y + 1.0, z, 2, 0xb91c1c, 0.16, 0.38, 2.4, 0.28);
+    spawnFxBurst(x, y + 0.95, z, 2, 0x991b1b, 0.08, 0.24, 2.2, 0.22);
     return { killed: false, kind, x, y, z };
   }
 
@@ -605,7 +647,7 @@ export function createZombieHordeSystem({
   const _scl = new THREE.Vector3(1, 1, 1);
   const _col = new THREE.Color();
 
-  function syncMatrices(elapsed) {
+  function syncMatrices(elapsed, camera = null) {
     const counts = [0, 0, 0, 0];
     for (let i = 0; i < TOTAL_CAP; i++) {
       if (!zActive[i]) continue;
@@ -637,19 +679,30 @@ export function createZombieHordeSystem({
       if (counts[k] > 0) meshes[k].instanceMatrix.needsUpdate = true;
     }
 
-    // Update impact/toxic burst FX
+    // Update soft billboard impact/toxic burst FX (camera-proximity faded so lenses stay crystal clear!)
+    const hasCam = Boolean(camera && camera.position);
+    const camX = hasCam ? camera.position.x : 0;
+    const camY = hasCam ? camera.position.y : 0;
+    const camZ = hasCam ? camera.position.z : 0;
     let fxAlive = 0;
     for (let i = 0; i < MAX_FX; i++) {
       const f = fxSlots[i];
       if (!f.active) continue;
       const t = Math.min(1, f.age / Math.max(0.05, f.life));
+      const proxFade = hasCam
+        ? Math.max(0, Math.min(1, (Math.hypot(f.x - camX, f.y - camY, f.z - camZ) - 1.4) / 2.8))
+        : 1.0;
+      const alpha = Math.pow(1.0 - t, 1.4) * (f.s1 <= 0.5 ? 0.62 : 0.48) * proxFade;
+      if (alpha <= 0.02) continue;
       const sz = f.s0 + (f.s1 - f.s0) * Math.sqrt(t);
       _pos.set(f.x, f.y, f.z);
-      _quat.identity();
-      _scl.setScalar(sz * (1.0 - t * 0.45));
+      if (camera && camera.quaternion) _quat.copy(camera.quaternion);
+      else _quat.identity();
+      _scl.setScalar(sz);
       _mat.compose(_pos, _quat, _scl);
       fxMesh.setMatrixAt(fxAlive, _mat);
-      _col.setRGB(f.r, f.g, f.b).multiplyScalar(1.0 - t * 0.55);
+      fxAlphaArr[fxAlive] = alpha;
+      _col.setRGB(f.r, f.g, f.b);
       fxMesh.setColorAt(fxAlive, _col);
       fxAlive++;
     }
@@ -657,6 +710,7 @@ export function createZombieHordeSystem({
     fxMesh.visible = fxAlive > 0;
     if (fxAlive > 0) {
       fxMesh.instanceMatrix.needsUpdate = true;
+      fxAlphaAttr.needsUpdate = true;
       if (fxMesh.instanceColor) fxMesh.instanceColor.needsUpdate = true;
     }
 
@@ -789,11 +843,11 @@ export function createZombieHordeSystem({
     return res || { killed: false };
   }
 
-  function update(dt, elapsed, squads = [], barricades = [], sectorCenter = null, objectives = null) {
+  function update(dt, elapsed, squads = [], barricades = [], sectorCenter = null, objectives = null, camera = null) {
     const safeDt = Math.min(dt || 0, 0.05);
     const sec = sectorCenter || activeSector;
 
-    // Step FX even when idle
+    // Step FX even when idle (faster ballistic drop for small crimson droplets)
     for (let i = 0; i < MAX_FX; i++) {
       const f = fxSlots[i];
       if (!f.active) continue;
@@ -802,7 +856,7 @@ export function createZombieHordeSystem({
       f.x += f.vx * safeDt;
       f.y += f.vy * safeDt;
       f.z += f.vz * safeDt;
-      f.vy -= 6.5 * safeDt;
+      f.vy -= (f.s1 <= 0.5 ? 14.0 : 4.5) * safeDt;
     }
 
     let aliveSquads = 0;
@@ -855,12 +909,20 @@ export function createZombieHordeSystem({
         let vx = (dx / Math.max(dist, 0.001)) * spd;
         let vz = (dz / Math.max(dist, 0.001)) * spd;
 
-        // Subtle crowd separation
-        for (let j = (i + 1) & 15; j < TOTAL_CAP; j += 16) {
+        // Tighter crowd separation (prevents close-range L4D zombies from stacking in the same pixel!)
+        for (let step = 1; step <= 24; step++) {
+          const j = (i + step * 7) % TOTAL_CAP;
           if (!zActive[j] || j === i) continue;
           const sx = zX[i] - zX[j], sz = zZ[i] - zZ[j];
           const sd2 = sx * sx + sz * sz;
-          if (sd2 > 0.001 && sd2 < 2.25) {
+          if (sd2 < 0.78 * 0.78) {
+            const sd = Math.sqrt(sd2);
+            const nxSep = sd > 0.001 ? sx / sd : Math.cos(i * 1.618);
+            const nzSep = sd > 0.001 ? sz / sd : Math.sin(i * 1.618);
+            const push = (0.78 - sd) * 3.8;
+            vx += nxSep * push;
+            vz += nzSep * push;
+          } else if (sd2 < 2.25) {
             const sd = Math.sqrt(sd2);
             const push = (1.5 - sd) * 1.4;
             vx += (sx / sd) * push;
@@ -967,7 +1029,7 @@ export function createZombieHordeSystem({
       }
     }
 
-    syncMatrices(elapsed || 0);
+    syncMatrices(elapsed || 0, camera);
   }
 
   function getStats() {
@@ -1000,6 +1062,7 @@ export function createZombieHordeSystem({
     group.remove(fxMesh);
     fxGeo.dispose();
     fxMat.dispose();
+    fxTex.dispose();
     mat.dispose();
   }
 
